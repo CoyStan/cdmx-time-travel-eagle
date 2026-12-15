@@ -18,26 +18,64 @@ function interrupted(error){
   return compilerInterrupted(error)||error.reason==='internal'
 }
 
-// Queue the large graphics pipelines on the compatibility path. Leave
-// simulation and updates alone. A service interruption gets one quiet
-// retry with the same descriptor. Preserve the real failure if it repeats.
-export function pipelineCompiler(device,info,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
-  let tail=Promise.resolve()
-  return descriptor=>{
-    if(info.materials!=='portable')return device.createRenderPipelineAsync(descriptor)
-    const job=tail.then(async()=>{
-      try{return await device.createRenderPipelineAsync(descriptor)}
-      catch(error){
-        if(!compilerInterrupted(error))throw error
-        ;(info.compilerRetries??=[]).push({label:descriptor.label,message:String(error.message||error)})
-        console.warn('Retrying GPU compilation',descriptor.label,error)
-        await wait(350)
+// Bound concurrent compact pipelines. A compiler service interruption
+// drains the other jobs and drops back to serial compilation for the rest
+// of this device. Keep the original one retry per interrupted descriptor.
+export function pipelineCompiler(device,info,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),width=1){
+  const pending=[]
+  let active=0
+  function run(){
+    while(active<width && pending.length){
+      const {descriptor,resolve,reject,retry}=pending.shift()
+      active++
+      const start=performance.now()
+      const launch=async()=>{
+        if(retry)await wait(350)
         return device.createRenderPipelineAsync(descriptor)
       }
-    })
-    tail=job.catch(()=>{})
-    return job
+      launch().then(resolve,error=>{
+        if(retry||!compilerInterrupted(error))return reject(error)
+        width=1
+        ;(info.compilerRetries??=[]).push({label:descriptor.label,message:String(error.message||error)})
+        console.warn('Retrying GPU compilation',descriptor.label,error)
+        pending.unshift({descriptor,resolve,reject,retry:true})
+      }).finally(()=>{
+        info.preparation?.pipelines.push([descriptor.label,start,performance.now()])
+        active--
+        run()
+      })
+    }
   }
+  return descriptor=>{
+    if(info.materials!=='portable')return device.createRenderPipelineAsync(descriptor)
+    return new Promise((resolve,reject)=>{
+      pending.push({descriptor,resolve,reject,retry:false})
+      run()
+    })
+  }
+}
+
+// A device gets one pending build, even if the scene starts loading twice.
+// Callers that directly construct the renderer (offline capture) are
+// supported too. Remember early errors for the normal boot recovery UI.
+export function rendererPreparation(build){
+  const pending=new WeakMap()
+  function prepare(gpu){
+    if(pending.has(gpu))return
+    let attach
+    const sceneReady=new Promise(resolve=>{attach=resolve})
+    const result=build(gpu,sceneReady)
+    result.catch(()=>{})
+    pending.set(gpu,{attach,result})
+  }
+  function start(gpu,scene){
+    prepare(gpu)
+    const {attach,result}=pending.get(gpu)
+    pending.delete(gpu)
+    attach(scene)
+    return result
+  }
+  return {prepare,start}
 }
 
 // A device can stay unusable after a compiler restart. Start afresh

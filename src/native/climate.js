@@ -3,7 +3,7 @@ import code from './shaders/climate.wgsl?raw'
 // Rough reflections of the moving sky. Since the real lake, the city
 // and the camera already share the panorama, packing the integral in the
 // unseen lower hemisphere also keeps the portable texture count intact.
-export async function climate(gpu,globals,frame,maps){
+export async function climate(gpu,globals,frame,sceneReady){
   const {device,layout,group,shader,pipelineLayout}=gpu
   const out=[GPUShaderStage.COMPUTE,'write-only',{format:'rgba8unorm'}]
   const io=layout('Weather history and sky convolutions',[out,out])
@@ -17,6 +17,7 @@ export async function climate(gpu,globals,frame,maps){
   const [retain,filter,integral]=await Promise.all(['moisture','filterSky','integrateDome'].map(entryPoint=>
     device.createComputePipelineAsync({label:entryPoint,layout:pipeline,compute:{module,entryPoint}})))
   let first=true
+  const {maps}=await sceneReady
   return (cmd,header,timers)=>{
     const pass=cmd.beginComputePass({label:'Light from the sky',...timers.mark('Reflectance')})
     pass.setBindGroup(0,header);pass.setBindGroup(1,resources)

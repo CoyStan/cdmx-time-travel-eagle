@@ -13,9 +13,7 @@ import mistCode from './shaders/airlight.wgsl?raw'
 
 // Split off the image passes so all their transient resources are recreated
 // together on resize and a camera cut can discard both histories cleanly.
-export async function cinema(gpu,globals,frameCode,pipeline,timers,filter,city){
-  const suspended=suspension(gpu,city)
-  const brush=await abrasion(gpu,globals,frameCode,pipeline,city)
+export async function cinema(gpu,globals,frameCode,pipeline,timers,sceneReady){
   const {layout,pipelineLayout,tex,group,shader,device}=gpu
   const F=GPUShaderStage.FRAGMENT,C=GPUShaderStage.COMPUTE
   const bindings=(name,...types)=>layout(name,types.map(t=>[F,t]))
@@ -46,7 +44,7 @@ export async function cinema(gpu,globals,frameCode,pipeline,timers,filter,city){
   async function effect(name,layout,code,entry,format){
     return pipeline(name,await shader(name,frameCode+code),pipelineLayout(globals,layout),'full',entry,[{format}])
   }
-  const [surface,contact,resolve,finish,integrate,enclosed,expose,reduce,spread,nearby,reuseLight,edge8,edge32]=await Promise.all([
+  const [surface,contact,resolve,finish,integrate,enclosed,expose,reduce,spread,nearby,reuseLight,edge8,edge32,brush]=await Promise.all([
     effect('Reflected radiance',optical,interfaceCode,'glaze','rgba16float'),
     effect('Contact visibility',ao,contactCode,'contact','rg16float'),
     effect('Temporal reconstruction',temporal,resolveCode,'resolve','rgba16float'),
@@ -60,8 +58,11 @@ export async function cinema(gpu,globals,frameCode,pipeline,timers,filter,city){
       code,pipelineLayout(globals,trace),'full','traceNearby',[{format:'rgba16float'},{format:'rgba16float'}])),
     effect('Local diffuse history',reuse,reuseCode,'denoise','rgba16float'),
     transfer.then(code=>pipeline('Near horizons',code,pipelineLayout(globals,ao),'full','edge8',[{format:'rg32uint'}])),
-    transfer.then(code=>pipeline('Far horizons',code,pipelineLayout(globals,edges),'full','edge32',[{format:'rg32uint'}]))
+    transfer.then(code=>pipeline('Far horizons',code,pipelineLayout(globals,edges),'full','edge32',[{format:'rg32uint'}])),
+    abrasion(gpu,globals,frameCode,pipeline)
   ])
+  const {city,maps:{filter}}=await sceneReady
+  const suspended=suspension(gpu,city)
   let facets,incident,filtering,localInputs,edgeInputs
   let inputs,caches,displays,n=0,scatter,irises,radii,pyramid
   function setup(image,shadows,sunSampler,shore,readback=0,caustic,openness,streets,condensate,rooflines,ridges,softSky,softProjection,quality){
@@ -116,7 +117,7 @@ export async function cinema(gpu,globals,frameCode,pipeline,timers,filter,city){
     function quad(label,pipe,content,target){
       const pass=cmd.beginRenderPass({label,colorAttachments:[{view:target.createView(),loadOp:'clear',storeOp:'store'}],...timers.mark(label)})
       pass.setPipeline(pipe);pass.setBindGroup(0,header);pass.setBindGroup(1,content);pass.draw(3)
-      if(pipe===surface)brush.mark(pass,header,state,eye,controls)
+      if(pipe===surface)brush.mark(pass,header,state,eye,controls,city)
       pass.end()
     }
     quad('Coating',surface,facets,image.underwater)

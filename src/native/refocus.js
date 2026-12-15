@@ -2,9 +2,17 @@ import code from './shaders/refocus.wgsl?raw'
 import {shippingResponse} from './swell.js'
 import {lakeShader} from '../gpu-lake.mjs'
 export const refocusCode=lakeShader(1,0)+shippingResponse+code
-export async function refocus(gpu,globals,frame,water,coast,shadows,filter,gravity){
-  const {device,shader,buffer,pipelineLayout,layout}=gpu
+export async function prepareRefocus({device,shader,pipelineLayout,layout},globals,frame){
   const C=GPUShaderStage.COMPUTE
+  const io=layout('Wave photon transport',[[C,'uniform'],[C,'float'],[C,'float'],[C,'filtering'],
+    [C,'float'],[C,'depth'],[C,'depth'],[C,'comparison'],[C,'storage'],[C,'write-only',{format:'rgba8unorm',viewDimension:'3d'}],[C,'float'],[C,'depth']])
+  const module=await shader('Lake caustics',frame+refocusCode)
+  const pipeline=pipelineLayout(globals,io)
+  const [shoot,solve,through,gather]=await Promise.all(['photonsFromLake','integrateFlux','throughLake','gatherLake'].map(entryPoint=>
+    device.createComputePipelineAsync({label:entryPoint,layout:pipeline,compute:{module,entryPoint}})))
+  return {io,shoot,solve,through,gather}
+}
+export function refocus({device,buffer},{io,shoot,solve,through,gather},water,coast,shadows,filter,gravity){
   const mask=GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST
   // Share one atlas and scratch buffer. In air track power and the
   // first moment of the reflected direction separately to avoid carry
@@ -13,17 +21,11 @@ export async function refocus(gpu,globals,frame,water,coast,shadows,filter,gravi
   const bins=buffer('Sun power from lake',bytes,mask)
   const field=device.createTexture({label:'Rippling indirect sun',dimension:'3d',size:[320,320,12],
     format:'rgba8unorm',usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING})
-  const io=layout('Wave photon transport',[[C,'uniform'],[C,'float'],[C,'float'],[C,'filtering'],
-    [C,'float'],[C,'depth'],[C,'depth'],[C,'comparison'],[C,'storage'],[C,'write-only',{format:'rgba8unorm',viewDimension:'3d'}],[C,'float'],[C,'depth']])
   const resources=device.createBindGroup({label:'Wave photon transport',layout:io,entries:[
     ...water.entries(0),{binding:4,resource:coast.createView()},{binding:5,resource:shadows[2].depth.createView()},
     {binding:6,resource:shadows[1].depth.createView()},{binding:7,resource:filter},
     {binding:8,resource:{buffer:bins}},{binding:9,resource:field.createView()},{binding:10,resource:gravity.view},
     {binding:11,resource:shadows[3].depth.createView()}]})
-  const module=await shader('Lake caustics',frame+refocusCode)
-  const pipeline=pipelineLayout(globals,io)
-  const [shoot,solve,through,gather]=await Promise.all(['photonsFromLake','integrateFlux','throughLake','gatherLake'].map(entryPoint=>
-    device.createComputePipelineAsync({label:entryPoint,layout:pipeline,compute:{module,entryPoint}})))
   function draw(cmd,header,timers,plunge=false){
     cmd.clearBuffer(bins)
     const pass=cmd.beginComputePass({label:'Water to wall',...timers.mark('Rebound')})

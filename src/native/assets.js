@@ -23,6 +23,26 @@ import {flowerCharts} from './garlands.js'
 import {stockGeometry} from './stock.js'
 import {chartDepth,uploadCharts} from './room-flux.js'
 import {packGeometry} from './pack-mesh.js'
+import {streamAssets} from './flight-transfer.js'
+
+let readAhead
+export function beginTransfer(progress){
+  if(globalThis.window?.nativeAssets)return
+  const index=document.getElementById('flight-assets')
+  if(!index)return
+  const files=JSON.parse(index.textContent)
+  if(sunlight(location.search)[1]<=.6)delete files['art/kloof.bin.gz']
+  if(new URLSearchParams(location.search).get('transport')==='off'){
+    delete files['art/irradiance.bin.gz']
+    delete files['art/compass.bin.gz']
+  }
+  const decoder=import('meshoptimizer/decoder').then(async({MeshoptDecoder})=>{
+    await MeshoptDecoder.ready
+    return MeshoptDecoder
+  })
+  readAhead=streamAssets(files,import.meta.env.BASE_URL,progress,decoder)
+}
+export function endTransfer(){readAhead=undefined}
 function retire(name){
   const tag=window.nativeAssets?.[name]
   if(!tag)return
@@ -39,6 +59,8 @@ function locationOf(name){
   return tag.textContent
 }
 async function data(name){
+  const pending=readAhead?.(name)
+  if(pending)return pending
   const path=locationOf(name)
   if(path.startsWith('data:')){
     const base64=path.slice(path.indexOf(',')+1)
@@ -81,7 +103,7 @@ async function expand(path,report){
   if(used!==size)throw Error('Incomplete geometry in '+path)
   return out.buffer
 }
-export async function geometry(gpu,progress=()=>{}){
+export async function geometry(gpu,progress=()=>{},materialsReady=()=>{}){
   const all=await expand('art/sculpt.bin.gz',value=>progress(.55*value))
   const [relief,contours,faces]=await Promise.all(['art/valley.bin.gz','art/contour.bin.gz','art/dialogue.bin.gz'].map(path=>expand(path)))
   const size=new Uint32Array(all,0,1)[0]
@@ -111,6 +133,9 @@ export async function geometry(gpu,progress=()=>{}){
   const before=v.byteLength+land.v.byteLength+seams.byteLength+pottery.byteLength
   const previous=e.length+land.e.length+bird.index.length
   const distance=fieldDistance(pack,before/STRIDE,previous,v)
+  // All material layers are assigned. Build the atlases while the
+  // district geometry is still arriving and the GPU is receiving pages.
+  materialsReady(pack)
   // Local art modules supply geometry only. A swap of district packs
   // never shifts a collision, actor, or breakable instance index.
   const packages=import.meta.glob('./*-districts.js',{eager:true})
@@ -157,7 +182,7 @@ export async function geometry(gpu,progress=()=>{}){
         gpu.write(target,chunk,dest)
         dest+=chunk.byteLength
         pages++
-        await gpu.device.queue.onSubmittedWorkDone()
+        if(pages%3===0)await gpu.device.queue.onSubmittedWorkDone()
         written+=chunk.byteLength
         progress(.55+.45*written/(vb+index.size))
       }
@@ -166,6 +191,7 @@ export async function geometry(gpu,progress=()=>{}){
   }
   for(const [i,bank] of banks.entries())await upload(vertices[i],bank.streams)
   await upload(index,[e,land.e,bird.index,distance.indices,...parts.map(p=>p.indices)])
+  await gpu.device.queue.onSubmittedWorkDone()
   gpu.info.geometry={bytes:written,chunk:page,pages,pageBytes:page,vertexBytes:vb,indexBytes:index.size,
     vertexPages:banks.map(b=>b.bytes),maxBufferSize:gpu.device.limits.maxBufferSize}
   const dialogue=gpu.buffer('Local expression keys',new Uint8Array(faces),GPUBufferUsage.STORAGE)
@@ -320,11 +346,11 @@ export async function textures(gpu,pack,progress=()=>{}){
       layer(physical,9,await imageTexture(source('bark_willow_nor_gl'),linear),'pbr',await imageTexture(source('bark_willow_arm'),linear))
     },
     async()=>layer(material,surf.blade,await imageTexture(source('island_tree_03_leaves_diff'),srgb),'mask',await imageTexture(source('island_tree_03_leaves_alpha'),linear))]
-  // Retire a pair before decoding the next pair. A material can use
-  // three source images, plus a mip chain and the final atlas layers.
+  // Several decodes can overlap. Keep the transient image memory bounded.
+  const batch=readAhead?4:2
   const byteCounts=[]
-  for(let i=0;i<jobs2.length;i+=2){
-    await Promise.all(jobs2.slice(i,i+2).map(work=>work()))
+  for(let i=0;i<jobs2.length;i+=batch){
+    await Promise.all(jobs2.slice(i,i+batch).map(work=>work()))
     device.queue.submit([cmd.finish()])
     let size=0
     for(const task of jobs.values()){
@@ -335,7 +361,7 @@ export async function textures(gpu,pack,progress=()=>{}){
     byteCounts.push(size)
     jobs.clear()
     await device.queue.onSubmittedWorkDone()
-    progress(.85*Math.min(1,(i+2)/jobs2.length))
+    progress(.85*Math.min(1,(i+batch)/jobs2.length))
     cmd=encoder()
   }
   const img=await load(source('sky'))

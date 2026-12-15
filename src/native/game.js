@@ -11,8 +11,8 @@ import {favours} from './favours.js'
 import {trade} from './traffic.js'
 import {survey} from './survey.js'
 import {graphics} from './device.js'
-import {geometry,textures} from './assets.js'
-import {renderer} from './engine.js'
+import {beginTransfer,endTransfer,geometry,textures} from './assets.js'
+import {prepareRenderer,renderer} from './engine.js'
 import {instances,LIVE} from './scene.js'
 import {windfall} from './windfall.js'
 import {buildIsland,playerModels} from './island.js'
@@ -38,11 +38,12 @@ const departures=sites.map(site=>site.start)
 const errors=window.flightErrors=[]
 const splash=$('loading')
 let recovering=false
-let level=-1
+let level=-1,stageLabel=''
 function loading(label,fraction){
   const stage=$('loading'),n=Math.round(100*fraction)
-  if(!stage||n===level||errors.length)return
+  if(!stage||n<level||(n===level&&label===stageLabel)||errors.length)return
   level=n
+  stageLabel=label
   stage.style.setProperty('--completion',fraction)
   $('loadStep').textContent=label
   $('loadPercent').textContent=n+'%'
@@ -88,10 +89,41 @@ async function boot(){
  gpu.info.boot=boot
  window.test={gpu,errors}
  device.pushErrorScope('validation')
- loading('Raising the city',.03)
- const pack=await geometry(gpu,n=>loading('Raising the city',.03+n*.24))
+ prepareRenderer(gpu)
+ let network=0,terrain=0,plates=0,received=0,total=0,materials
+ let assembling=true
+ const launchStats=$('loadBytes')
+ function showProgress(){
+   if(!assembling||errors.length)return
+   const label=terrain<.55?'Raising the city':plates<.85?'Dressing the streets':'Lighting the valley'
+   if(total)launchStats.textContent=(received/1e6).toFixed(1)+' / '+Math.ceil(total/1e6)+' MB'
+   const fraction=total ? .02+.46*network+.11*terrain+.09*plates : .02+.37*terrain+.29*plates
+   loading(label,fraction)
+ }
+ beginTransfer((bytes,size)=>{
+   received=bytes;total=size;network=received/total
+ })
+ const clockId=typeof setInterval==='function'&&launchStats?setInterval(()=>{
+   if(errors.length||!splash.isConnected||level===100){
+     clearInterval(clockId)
+     return
+   }
+   if(assembling)showProgress()
+   else {
+     const compiled=gpu.info.preparation?.pipelines.length||0
+     launchStats.textContent=compiled?compiled+' graphics passes ready':'Preparing the first view'
+   }
+ },130):null
+ showProgress()
+ const pack=await geometry(gpu,n=>{terrain=n;showProgress()},library=>{
+   materials=textures(gpu,library,n=>{plates=n;showProgress()})
+   materials.then(()=>{boot.atlases=performance.now()},()=>{})
+ })
  boot.geometry=performance.now()
- const maps=await textures(gpu,pack,n=>loading(n<.85?'Dressing the streets':'Lighting the valley',.27+n*.41))
+ const maps=await materials
+ assembling=false
+ endTransfer()
+ boot.transfer={received,total}
  boot.materials=performance.now()
  loading('Filling the canals',.69)
  const scene=instances(pack)
@@ -511,6 +543,7 @@ function frame(now){
   if(++counter===2&&!debug.ready&&!errors.length){
     debug.ready=true
     boot.ready=performance.now()
+    if(clockId)clearInterval(clockId)
     loading('Ready to fly',1)
     $('loading').style.opacity=0
     setTimeout(()=>{if(!errors.length)$('loading')?.remove()},850)
@@ -523,6 +556,7 @@ const bad=await device.popErrorScope()
 if(bad)throw Error(bad.message)
 await device.queue.onSubmittedWorkDone()
 if(gpu.info.display==='buffer'){
+  if(clockId)clearInterval(clockId)
   debug.lab.halt()
   debug.ready=true
   $('loading').remove()

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {surfaceChoice,launchSurfaces,pipelineCompiler,portableURL,recoveryURL} from '../src/native/surface-launch.js'
+import {surfaceChoice,launchSurfaces,pipelineCompiler,rendererPreparation,portableURL,recoveryURL} from '../src/native/surface-launch.js'
 
 test('Apple starts with compact shaders even when the adapter name is hidden',()=>{
   assert.equal(surfaceChoice({vendor:'apple'}),'portable')
@@ -103,4 +103,74 @@ test('a dead Metal device gets one fresh portable page with the route preserved'
   assert.equal(recoveryURL(page,new Error('Invalid binding')),null)
   assert.equal(recoveryURL('file:///index.html',xpc()),null)
   assert.equal(recoveryURL('https://example.org/?review',xpc()),null)
+})
+
+test('prepared graphics build during loading and consume each scene exactly once',async()=>{
+  const calls=[]
+  const renders=rendererPreparation(async(gpu,ready)=>{
+    calls.push(gpu.name)
+    return (await ready).city
+  })
+  const gpu={name:'one'},other={name:'two'}
+  renders.prepare(gpu)
+  renders.prepare(gpu)
+  renders.prepare(other)
+  assert.deepEqual(calls,['one','two'])
+  assert.equal(await renders.start(other,{city:12}),12)
+  assert.equal(await renders.start(gpu,{city:13}),13)
+  assert.deepEqual(calls,['one','two'])
+  // An offline capture may start without explicitly preparing.
+  assert.equal(await renders.start(gpu,{city:14}),14)
+  assert.deepEqual(calls,['one','two','one'])
+})
+
+test('an early driver failure is held until game startup can recover it',async()=>{
+  const failure=xpc(),gpu={}
+  const renders=rendererPreparation(async()=>{throw failure})
+  renders.prepare(gpu)
+  await new Promise(resolve=>setImmediate(resolve))
+  await assert.rejects(renders.start(gpu,{}),error=>error===failure)
+})
+
+test('compact compiler drains other jobs before serial Metal recovery',async()=>{
+  let active=0,maximum=0
+  const calls=[],info={materials:'portable',preparation:{pipelines:[]}}
+  const device={async createRenderPipelineAsync({label}){
+    const first=!calls.length
+    calls.push(label)
+    maximum=Math.max(maximum,++active)
+    // Keep all three requests in flight before interrupting the first.
+    await new Promise(resolve=>setImmediate(resolve))
+    active--
+    if(first)throw xpc()
+    return label
+  }}
+  const compile=pipelineCompiler(device,info,async ms=>{
+    assert.equal(ms,350)
+    assert.equal(active,0)
+  },3)
+  const labels=['A','B','C','D','E','F']
+  assert.deepEqual(await Promise.all(labels.map(label=>compile({label}))),labels)
+  assert.equal(maximum,3)
+  assert.deepEqual(calls,['A','B','C','A','D','E','F'])
+  assert.deepEqual(info.compilerRetries.map(row=>row.label),['A'])
+})
+
+test('parallel compact jobs fill the next slot as soon as one finishes',async()=>{
+  let resume
+  const first=new Promise(resolve=>{resume=resolve})
+  const info={materials:'portable'}
+  const calls=[]
+  const device={async createRenderPipelineAsync({label}){
+    calls.push(label)
+    if(label==='A')await first
+    return label
+  }}
+  const compile=pipelineCompiler(device,info,undefined,2)
+  const a=compile({label:'A'}),b=compile({label:'B'}),c=compile({label:'C'})
+  assert.deepEqual(calls,['A','B'])
+  assert.equal(await c,'C')
+  assert.deepEqual(calls,['A','B','C'])
+  resume()
+  assert.deepEqual(await Promise.all([a,b]),['A','B'])
 })

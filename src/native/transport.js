@@ -9,15 +9,12 @@ const vec=a=>'vec3f('+a.map(f).join(',')+')'
 export const boundaries=zones.map(({name,origin,span,rise})=>
   'const '+name+'Start='+vec(origin)+';\nconst '+name+'Span='+vec([span,span,rise])+';\n').join('')
 const cells=({grid:[w,h]})=>w*w*h
-export async function transport(gpu,globals,materials,attributes,frame,rig){
+export async function transport(gpu,globals,materials,attributes,frame,rig,sceneReady){
   const {device,buffer,tex,shader,layout,pipelineLayout,group,info}=gpu
   const C=GPUShaderStage.COMPUTE,F=GPUShaderStage.FRAGMENT,V=GPUShaderStage.VERTEX
-  const scratch=buffer('Static surface cells',Math.max(...zones.map(cells))*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST)
   const field=(label,w,h,layers=3)=>device.createTexture({label,size:[w,w,h*layers],dimension:'3d',format:'rgba8unorm',
     usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC})
-  const dummy=field('Black environment',1,1)
   const linear=device.createSampler({minFilter:'linear',magFilter:'linear'})
-  const temporary=[dummy,scratch]
   const [project,trace]=await Promise.all([
     shader('Material injection',frame+voxelCode+rig+splatCode),
     shader('Voxel sunlight transport',frame+voxelCode+gatherCode)
@@ -37,6 +34,11 @@ export async function transport(gpu,globals,materials,attributes,frame,rig){
       primitive:{topology:'triangle-list',cullMode:'none'}
     }))
   ])
+  // Don't compete for the hundreds of MB used by the mesh and texture uploads.
+  await sceneReady
+  const scratch=buffer('Static surface cells',Math.max(...zones.map(cells))*4,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST)
+  const dummy=field('Black environment',1,1)
+  const temporary=[dummy,scratch]
   const views=zones.map(({name,origin,grid:[nx,nz],width,slices,span,rise,seed:[w,h]},index)=>{
     const edge=span/nx
     const packet=new Float32Array([...origin,edge,1/span,1/span,1/rise,0,nx,nx,nz,index])

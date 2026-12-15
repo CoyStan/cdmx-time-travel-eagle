@@ -54,7 +54,7 @@ export function lamps(gpu,city){
   integrateInterface(header)
   return gpu.buffer('Incense light lists',header,GPUBufferUsage.STORAGE)
 }
-export async function atmosphere(gpu,globals,light,frameCode,lightCode,pipeline,depth,city){
+export async function atmosphere(gpu,globals,light,frameCode,lightCode,pipeline,depth,sceneReady){
   const {shader,layout,pipelineLayout,group,buffer}=gpu
   const F=GPUShaderStage.FRAGMENT
   const resources=layout('Airborne matter',[[GPUShaderStage.VERTEX,'read-only-storage'],[F,'depth'],[F,'float',{viewDimension:'3d'}],[F,'filtering'],[F,'float'],[F,'float',{viewDimension:'3d'}]])
@@ -85,6 +85,7 @@ export async function atmosphere(gpu,globals,light,frameCode,lightCode,pipeline,
     scree(gpu,globals,light,frameCode,lightCode,pipeline,targets,depth)
   ])
   const r=random(6216)
+  const {city}=await sceneReady
   const smoke=burners(city)
   // burners() lays out the continuous sources ahead of hot coals.
   let stoves=0

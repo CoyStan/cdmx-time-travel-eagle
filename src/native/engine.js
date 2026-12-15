@@ -1,7 +1,8 @@
 import {skySurvey} from './sky-cache.js'
 import {waterContact} from './water-contact.js'
 import {lakeSpectrum} from './lake-spectrum.js'
-import {windAndDepth} from './lee.js'
+import {prepareWind,windAndDepth} from './lee.js'
+import {prepareActors} from './company.js'
 import {sunReturn} from './sun-return.js'
 import {convection} from './convection.js'
 import {climate} from './climate.js'
@@ -14,7 +15,7 @@ import buoyancy from './shaders/buoyancy.wgsl?raw'
 import {waterline} from './swell.js'
 import likenessCode from './shaders/likeness.wgsl?raw'
 import {wetting} from './dew.js'
-import {refocus} from './refocus.js'
+import {prepareRefocus,refocus} from './refocus.js'
 import depthFieldCode from './shaders/depth-field.wgsl?raw'
 import {waterMask} from './water-mask.js'
 import {patina} from './traces.js'
@@ -30,7 +31,7 @@ import {bathymetry} from './bathymetry.js'
 import {mat4,vec3} from 'gl-matrix'
 import {STRIDE} from './materials.js'
 import {profiler} from './device.js'
-import {indirect, EYE,MIRROR,WORLD,DISTRICT,NEAR,PLUME,ROOFS,HIGHLANDS} from './scene.js'
+import {indirect,visibleGeometry, EYE,MIRROR,WORLD,DISTRICT,NEAR,PLUME,ROOFS,HIGHLANDS} from './scene.js'
 import {splitLight} from './split-light.js'
 import splitCode from './shaders/split-light.wgsl?raw'
 import {visibilityBuffer} from './visibility-buffer.js'
@@ -58,7 +59,7 @@ import clipping from './shaders/clipped.wgsl?raw'
 import alphaCode from './shaders/coverage.wgsl?raw'
 import colorCode from './shaders/world.wgsl?raw'
 import portableCode from './shaders/portable.wgsl?raw'
-import {surfaceChoice,launchSurfaces,pipelineCompiler} from './surface-launch.js'
+import {surfaceChoice,launchSurfaces,pipelineCompiler,rendererPreparation} from './surface-launch.js'
 import skyCode from './shaders/skylight.wgsl?raw'
 import lakeOptics from './shaders/lake-optics.wgsl?raw'
 import waterCode from './shaders/water.wgsl?raw'
@@ -137,16 +138,42 @@ export function surfacePrograms(compact,clip,late=false,materials='full'){
   return {rig,modules}
 }
 
-export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
-  const {device,tex,buffer,layout,pipelineLayout,group,shader,info}=gpu
-  const timers=profiler(gpu)
-  const radiance=await lakeReflection(gpu,maps.filter)
-  const lakeField=await canal(gpu,eagle,city,scene.pack.models.wings.tips,sun[1])
-  const gravity=await gravityWaves(gpu,city.boats)
+const builds=rendererPreparation(buildRenderer)
+export const prepareRenderer=builds.prepare
+
+export function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
+  return builds.start(gpu,{scene,maps,camera,eagle,city,loading})
+}
+
+async function bindCity(gpu,globals,geometryLayout,sceneReady){
+  const programs=prepareActors(gpu,boatCode+likenessCode+actorCode+recoveryCode+tradeCode+millCode+kitchenCode,flowCode)
+  const [{scene,maps,eagle,city,loading},actors]=await Promise.all([sceneReady,programs])
+  gpu.info.preparation.scene=performance.now()
+  const [radiance,lakeField,gravity]=await Promise.all([
+    lakeReflection(gpu,maps.filter),
+    canal(gpu,eagle,city,scene.pack.models.wings.tips,sun[1]),
+    gravityWaves(gpu,city.boats)
+  ])
   const shore=bathymetry(gpu,city)
   const surface={...waterline(gpu,lakeField.water,gravity,shore),buoyancy}
   loading('Stirring the crowds',.8)
-  const draws=await indirect(gpu,scene,cullCode,boatCode+likenessCode+actorCode+recoveryCode+tradeCode+millCode+kitchenCode,depthFieldCode,city.occluders,flowCode,surface,clothCode,quillCode)
+  const draws=await indirect(gpu,scene,cullCode,actors,depthFieldCode,city.occluders,surface,clothCode,quillCode,geometryLayout)
+  loading('Casting light and shadow',.853)
+  gpu.info.preparation.crowds=performance.now()
+  const [grounding,streets]=await Promise.all([
+    footlights(gpu,globals,frameCode,draws.cast,scene),
+    patina(gpu,city,scene)
+  ])
+  return {radiance,lakeField,gravity,shore,surface,draws,grounding,streets}
+}
+
+// Build the graphics programs while assets are on the wire. Only bind
+// scene-dependent resources once the real world and texture maps exist.
+async function buildRenderer(gpu,sceneReady){
+  const {device,tex,buffer,layout,pipelineLayout,group,shader,info}=gpu
+  const timers=profiler(gpu)
+  const geometryLayout=visibleGeometry(gpu)
+  const prep=info.preparation={start:performance.now(),pipelines:[]}
   const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,C=GPUShaderStage.COMPUTE
   const vf=V|F
   const array={viewDimension:'2d-array'}
@@ -169,7 +196,7 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const lake=layout('Planar reflection',[[F,'float'],[F,'depth'],[F,'float'],[F,'depth']])
   const skyLayout=layout('Horizon integration',[[C,'depth'],[C,'depth'],[C,'write-only',{format:'rgba16float'}]])
   const clip=device.features.has('clip-distances')
-  const late=info.lighting==='late'?visibilityBuffer(gpu,globals,draws.materials,light):null
+  const late=info.lighting==='late'?visibilityBuffer(gpu,globals,geometryLayout,light):null
   const query=globalThis.location?.search
   const choice=surfaceChoice(info,query)
   const selectSplit=new URLSearchParams(query).get('materials')==='split'
@@ -178,15 +205,16 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   // evaluating that texture before it needs the incident-light chart.
   const cityOnly=slots=>slots.map((entry,i)=>i===14?null:entry)
   const solved=initial==='split'?layout('Light after materials',cityOnly(sunSlots)):null
-  const stack=solved?splitLight(gpu,frameSlots,globals,draws.materials,solved,lakeLight):null
+  const stack=solved?splitLight(gpu,frameSlots,globals,geometryLayout,solved,lakeLight):null
   info.materials=initial
-  const compile=pipelineCompiler(device,info)
+  const serial=new URLSearchParams(query).has('graphicsRetry')
+  const compile=pipelineCompiler(device,info,undefined,serial?1:3)
   const {rig,modules}=surfacePrograms(compact,clip,!!late,initial)
   const [world,solid,sky,water]=await Promise.all(modules.map(([name,source])=>shader(name,source)))
-  const depthLayout=pipelineLayout(globals,draws.materials)
-  loading('Casting light and shadow',.853)
-  const surfaceLayout=pipelineLayout(globals,draws.materials,light)
-  const lakeLayout=pipelineLayout(waterFrame,draws.materials,lakeLight,lake)
+  prep.modules=performance.now()
+  const depthLayout=pipelineLayout(globals,geometryLayout)
+  const surfaceLayout=pipelineLayout(globals,geometryLayout,light)
+  const lakeLayout=pipelineLayout(waterFrame,geometryLayout,lakeLight,lake)
   const skyboxLayout=pipelineLayout(globals)
   function pipeline(label,module,layout,vertex,entryPoint,targets,depthStencil,buffers){
     return compile({label,layout,vertex:{module,entryPoint:vertex,buffers},fragment:{module,entryPoint,targets},
@@ -202,7 +230,6 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const surfaces=launchSurfaces(info,async materials=>{
     let city=world,stone=solid
     if(materials!==initial){
-      loading('Refining the daylight',.87)
       const retry=surfacePrograms(compact,clip,!!late,materials).modules.slice(0,2)
       const pair=await Promise.all(retry.map(([name,source])=>shader(name,source)))
       city=pair[0];stone=pair[1]
@@ -237,7 +264,10 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
       'Highland reflection':resolve('mirrorHills',reflectedTargets,true)
     }
   })
-  const [[earlyMain,earlyMirror,main,mirror,edgeLighting,lakeLighting,edgeMask,lakeMask,wideEye,wideMirror,...solvers],solidFlux,maskedFlux,earlyDepth,shadow,terrain,skybox,skyRef,waterPass,composite,air,fieldGI,grounding,streets,bounce,bedPass]=await Promise.all([
+  const mix={operation:'add',srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'}
+  const hazeColour={color:mix,alpha:{operation:'add',srcFactor:'zero',dstFactor:'one'}}
+  const hazeVector={color:mix,alpha:{operation:'max',srcFactor:'one',dstFactor:'one'}}
+  const [[earlyMain,earlyMirror,main,mirror,edgeLighting,lakeLighting,edgeMask,lakeMask,wideEye,wideMirror,...solvers],solidFlux,maskedFlux,earlyDepth,shadow,terrain,skybox,skyRef,waterPass,composite,air,fieldGI,resources,wind,environment,bounce,bedPass,waterGarden,schools,flotsam]=await Promise.all([
     surfaces,
     reflectedSun?pipeline('Diffuse reflectors',world,depthLayout,'sunlightVertex','sunSolid',fluxTargets,slope,attributes):null,
     reflectedSun?pipeline('Perforated reflectors',world,depthLayout,'sunlightVertex','sunCutout',fluxTargets,slope,attributes):null,
@@ -248,14 +278,27 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
     pipeline('Sky',world,skyboxLayout,'full','sky',[hdr,vectors],background),
     pipeline('Mirrored sky',world,skyboxLayout,'full','mirrorSky',[hdr],background),
     pipeline('Lake Texcoco',water,lakeLayout,'lakeVertex','lake',[hdr,vectors],reversed),
-    cinema(gpu,globals,frameCode,pipeline,timers,maps.filter,city),
-    atmosphere(gpu,globals,lakeLight,frameCode,wetLight,pipeline,reversed,city),
-    transport(gpu,globals,draws.materials,attributes,frameCode+canalWGSL,rig),
-    footlights(gpu,globals,frameCode,draws.cast,scene),
-    patina(gpu,city,scene),
+    cinema(gpu,globals,frameCode,pipeline,timers,sceneReady),
+    atmosphere(gpu,globals,lakeLight,frameCode,wetLight,pipeline,reversed,sceneReady),
+    transport(gpu,globals,geometryLayout,attributes,frameCode+canalWGSL,rig,sceneReady),
+    bindCity(gpu,globals,geometryLayout,sceneReady),
+    prepareWind(gpu,globals,frameCode),
+    Promise.all([
+      climate(gpu,globals,frameCode,sceneReady),
+      convection(gpu,globals,frameCode,sceneReady),
+      lakeSpectrum(gpu,globals,frameCode,sceneReady),
+      prepareRefocus(gpu,globals,frameCode)
+    ]),
     device.createComputePipelineAsync({label:'Static sky + bounce',layout:pipelineLayout(globals,skyLayout),compute:{module:sky,entryPoint:'integrate'}}),
-    pipeline('Lake bed',water,lakeLayout,'full','floorOfLake',[hdr,vectors],reversed)
+    pipeline('Lake bed',water,lakeLayout,'full','floorOfLake',[hdr,vectors],reversed),
+    pipeline('Submerged roots',water,lakeLayout,'macrophyte','stipule',[hdr,vectors],reversed),
+    pipeline('Canal silversides',water,lakeLayout,'shoalVertex','silverScale',[hdr,vectors],reversed,shoalLayout),
+    pipeline('Waterborne flecks',water,lakeLayout,'marineSnow','fleck',
+      [{...hdr,blend:hazeColour},{...vectors,blend:hazeVector}],{...reversed,depthWriteEnabled:false})
   ])
+  const {scene,maps,camera,eagle,city,loading}=await sceneReady
+  const {radiance,lakeField,gravity,shore,surface,draws,grounding,streets}=resources
+  prep.world=performance.now()
   const split=info.materials==='split'?stack:null
   const stages=split??late
   const opaqueTargets=stages?.targets??directTargets
@@ -263,18 +306,9 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const gradeMain=split?solvers.slice(0,3):wideEye
   const gradeMirror=split?solvers.slice(3):wideMirror
   if(split)info.lighting='split'
-  const mix={operation:'add',srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'}
-  const hazeColour={color:mix,alpha:{operation:'add',srcFactor:'zero',dstFactor:'one'}}
-  const hazeVector={color:mix,alpha:{operation:'max',srcFactor:'one',dstFactor:'one'}}
   const fish=silverFish(gpu,city)
-  const litter=await driftingLeaves(gpu,water,waterFrame,lakeLayout,pipeline,[hdr,vectors],reversed,
-    pipelineLayout(waterFrame,draws.materials,lakeLight),stages?mirrorTargets:null)
-  const [waterGarden,schools,flotsam]=await Promise.all([
-    pipeline('Submerged roots',water,lakeLayout,'macrophyte','stipule',[hdr,vectors],reversed),
-    pipeline('Canal silversides',water,lakeLayout,'shoalVertex','silverScale',[hdr,vectors],reversed,shoalLayout),
-    pipeline('Waterborne flecks',water,lakeLayout,'marineSnow','fleck',
-      [{...hdr,blend:hazeColour},{...vectors,blend:hazeVector}],{...reversed,depthWriteEnabled:false})
-  ])
+  const leafJob=driftingLeaves(gpu,water,waterFrame,lakeLayout,pipeline,[hdr,vectors],reversed,
+    pipelineLayout(waterFrame,geometryLayout,lakeLight),stages?mirrorTargets:null)
   const leaves=[]
   for(let j=0;j<12;j++)for(let k=0;k<7;k++){
     const n=j*16+k*2
@@ -283,9 +317,13 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const ribbon=buffer('Tapering ribbons',new Uint16Array(leaves),GPUBufferUsage.INDEX)
   const primaryPeel=[edgeMask,edgeLighting],secondaryPeel=[lakeMask,lakeLighting]
   loading('Casting light and shadow',.93)
-  const contact=await bladeContact(gpu,lakeField.water,draws.cast.bones,air,surface)
+  const [litter,pavement,contact]=await Promise.all([
+    leafJob,
+    dust(gpu,draws.cast,scene.company,air),
+    bladeContact(gpu,lakeField.water,draws.cast.bones,air,surface)
+  ])
   const dew=await wetting(gpu,draws.quills,surface,air,contact.cursor,scene.pack.models.wings)
-  const pavement=await dust(gpu,draws.cast,scene.company,air)
+  prep.contacts=performance.now()
   air.dustCursor=pavement.cursor
   // Visibility settings reproduce the independent comparison stages.
   // 1 uses the camera hulls, 2 adds lake coverage, 3 the crossing depth,
@@ -396,15 +434,9 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
     return {subset,header,lightingHeader,lakeHeader,depth,flux,prepare,cast,record,draw}
   }
   const eye=makeView('Eye',EYE),lakeEye=makeView('Reflection',MIRROR)
-  const condition=await climate(gpu,globals,frameCode,maps)
-  const marchSky=await convection(gpu,globals,frameCode,maps)
-  const waveOptics=await lakeSpectrum(gpu,globals,frameCode,maps)
-  const wet=await waterMask(gpu,frameCode,globals,eye.subset.blockers,mirrorTargets)
   const shadows=[makeView('Island',WORLD,4096,0),makeView('District',DISTRICT,3072),
     makeView('Local',NEAR,2048),makeView('Feather',PLUME,1024)]
   const waterlineView=makeView('Waterline',NEAR,1024)
-  const underHull=await waterContact(gpu,maps,waterlineView)
-  const relayLight=await sunReturn(gpu,globals,frameCode,maps,shadows)
   const fine=makeView('Foreground',NEAR,2560)
   // A large luminous patch high on the other side of the sky.
   // The solid angle of the actual buildings below it is resolved at
@@ -423,7 +455,14 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const occlusion=tex('Integrated irradiance',1536,1536,'rgba16float',GPUTextureUsage.STORAGE_BINDING)
   const irradiance=group('Sky input',skyLayout,[height.depth,shadows[0].depth,occlusion])
   const shadowSampler=device.createSampler({compare:'less-equal',minFilter:'linear',magFilter:'linear'})
-  const caustic=await refocus(gpu,globals,frameCode,lakeField.water,shore,shadows,shadowSampler,gravity)
+  const [condition,marchSky,waveOptics,photons]=environment
+  const caustic=refocus(gpu,photons,lakeField.water,shore,shadows,shadowSampler,gravity)
+  const [wet,underHull,relayLight]=await Promise.all([
+    waterMask(gpu,frameCode,globals,eye.subset.blockers,mirrorTargets),
+    waterContact(gpu,maps,waterlineView),
+    sunReturn(gpu,globals,frameCode,maps,shadows)
+  ])
+  prep.effects=performance.now()
   const [basin,temple,market,north]=fieldGI.fields
   const lighting=[fixed,...shadows.slice(1).map(s=>s.depth),shadowSampler,null,occlusion,maps.filter,
     basin,temple,market,incident(gpu,scene.pack),caustic.field,shore,streets,lamps(gpu,city),fine.depth,north,compass(gpu,scene.pack)]
@@ -467,10 +506,13 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
     async function submit(cmd,label){
       const begin=performance.now()
       device.queue.submit([cmd.finish()])
-      await device.queue.onSubmittedWorkDone()
-      batches.push([label,performance.now()-begin])
+      // Keep each dispatch short. Queue ordering also orders the small
+      // per-slice uniform writes; a CPU round trip isn't needed between
+      // adjacent slices. Drain regularly and before freeing temporaries.
+      const drain=batches.length%4===3||label==='Wind shelter and bed'||label==='Skylight'
+      if(drain)await device.queue.onSubmittedWorkDone()
+      batches.push([label,performance.now()-begin,drain])
       if(batches.length%7===0)loading('Lighting the city',.931+.028*Math.min(1,batches.length/71))
-      await new Promise(done=>setTimeout(done,5))
       return encode()
     }
     const c=camera.position
@@ -485,7 +527,7 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
     cmd=await submit(cmd,'Valley and island')
     height.cast(cmd,cached,0)
     cmd=await submit(cmd,'Roof heights')
-    const fetch=await windAndDepth(gpu,globals,frameCode,cmd,height.header,maps,height.depth,shore)
+    const fetch=windAndDepth(gpu,wind,cmd,height.header,maps,height.depth,shore)
     cmd=await submit(cmd,'Wind shelter and bed')
     fetch.destroy()
     cmd=await fieldGI.bake(cmd,height,shadows[0].depth,timers,submit)

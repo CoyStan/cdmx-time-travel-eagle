@@ -48,7 +48,8 @@ const notices=[
   ...['gl-matrix','@fontsource/cinzel','@fontsource-variable/manrope'].map(name=>
     name+'\n'+read('node_modules/'+name+(name==='gl-matrix'?'/LICENSE.md':'/LICENSE')))
 ].join('\n\n')
-let file=read(root+'/'+page)
+let file=read(root+'/'+page).replace(/<script id="flight-assets"[^>]*>.*?<\/script>/,'')
+file=file.replace(/<img id="loadScene"[^>]*>/,'')
 let engine=''
 file=file.replace(/<link rel="stylesheet"[^>]*href="\.\/([^"]+)">/,(_,path)=>{
   const css=read(root+'/'+path).replace(/url\(\.\/([^)]*\.woff2?)\)/g,(_,font)=>'url('+data('font/'+font.split('.').pop(),root+'/assets/'+font)+')')

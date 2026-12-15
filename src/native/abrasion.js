@@ -4,7 +4,7 @@ import {capacity,rubPath} from './rub-path.js'
 
 // Draw on the same linear, pre-atmosphere attachment as the wet film.
 // No extra full-frame render pass. No uploads or draws on clear flights.
-export async function abrasion(gpu,globals,frame,pipeline,city){
+export async function abrasion(gpu,globals,frame,pipeline){
   const F=GPUShaderStage.FRAGMENT,V=GPUShaderStage.VERTEX
   const region=gpu.layout('Contacted surfaces',[[V|F,'uniform'],[F,'depth'],[F,'uint'],[F,'float']])
   const module=await gpu.shader('Lime and timber abrasions',frame+code.replace('RUB_CAPACITY',String(capacity)))
@@ -24,7 +24,7 @@ export async function abrasion(gpu,globals,frame,pipeline,city){
       group=gpu.group('Collision material',region,[records,image.depth,image.facets,image.color])
       footprints=gpu.group('Stone receivers',region,[points,image.depth,image.facets,image.color])
     },
-    mark(pass,header,state,eye,controls){
+    mark(pass,header,state,eye,controls,city){
       const trace=city?.arrivalShadows
       if(trace?.count&&controls.quality){
         gpu.write(points,trace.points.subarray(0,trace.count*4))

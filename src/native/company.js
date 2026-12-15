@@ -63,7 +63,27 @@ export function casting(capacity,boatCount=0){
   }
   return {capacity,cues,cue,match,frame,watch,routes,strokes,get boatCount(){return afloat},reset(){used=afloat=0;batch++},get count(){return used}}
 }
-export async function acting(gpu,scene,objects,code,circulation,water,values,clothCode){
+// The actor kernels are among the slowest shaders to compile on Metal.
+// They depend on the rig convention, not on actors placed on the map.
+export async function prepareActors({device,layout,pipelineLayout,shader},code,circulation){
+  const C=GPUShaderStage.COMPUTE
+  const read=[C,'read-only-storage'],store=[C,'storage']
+  const routesLayout=layout('Circulation',[read,read,read,store,store,store,store,[C,'uniform']])
+  const bindings=layout('Actor animation',[read,read,read,store,read,store,read,read])
+  const [module,streets]=await Promise.all([
+    shader('Anatomy and stride',cueLayout+code),
+    shader('Movement and anticipation',cueLayout+circulation)
+  ])
+  const traffic=name=>device.createComputePipelineAsync({label:name,layout:pipelineLayout(routesLayout),compute:{module:streets,entryPoint:name}})
+  const [pipeline,arrive,resolve]=await Promise.all([
+    device.createComputePipelineAsync({label:'Performances',layout:pipelineLayout(bindings),compute:{module,entryPoint:'perform'}}),
+    traffic('arrive'),traffic('resolve')
+  ])
+  return {pipeline,bindings,arrive,resolve,routesLayout}
+}
+
+export async function acting(gpu,scene,objects,actors,water,values,clothCode){
+  const {pipeline,bindings,arrive,resolve,routesLayout}=actors
   const {device,shader,layout,pipelineLayout,group,buffer}=gpu
   const C=GPUShaderStage.COMPUTE
   const parts=scene.company
@@ -79,11 +99,7 @@ export async function acting(gpu,scene,objects,code,circulation,water,values,clo
   const lane=buffer('Near neighbours',parts.capacity*48,GPUBufferUsage.STORAGE)
   const agents=buffer('Pedestrian state',parts.capacity*48,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC)
   const solved=buffer('Balance and attention',parts.capacity*48,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC)
-  const routesLayout=layout('Circulation',[read,read,read,store,store,store,store,[C,'uniform']])
   const citizens=group('Neighbourhood',routesLayout,[objects,cues,routes,cells,lane,agents,solved,watch])
-  const streets=await shader('Movement and anticipation',cueLayout+circulation)
-  const traffic=name=>device.createComputePipelineAsync({label:name,layout:pipelineLayout(routesLayout),compute:{module:streets,entryPoint:name}})
-  const [arrive,resolve]=await Promise.all([traffic('arrive'),traffic('resolve')])
   const feet=buffer('Placed soles',parts.capacity*64,GPUBufferUsage.STORAGE)
   const stairs=buffer('Step centres and bearings',landings,GPUBufferUsage.STORAGE)
   const strokes=buffer('Drive and blade entry',parts.strokes.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST)
@@ -92,10 +108,7 @@ export async function acting(gpu,scene,objects,code,circulation,water,values,clo
   const loads=group('Boat motion',course,[objects,cues,strokes,trim,watch])
   const fit=await device.createComputePipelineAsync({label:'Fit the waterplane',
     layout:pipelineLayout(course,water.layout),compute:{module:await shader('Displaced water',sampling+cueLayout+water.buoyancy),entryPoint:'buoyancy'}})
-  const bindings=layout('Actor animation',[read,read,read,store,read,store,read,read])
   const resources=group('Cast',bindings,[objects,cues,pivots,bones,solved,feet,stairs,strokes])
-  const module=await shader('Anatomy and stride',cueLayout+code)
-  const pipeline=await device.createComputePipelineAsync({label:'Performances',layout:pipelineLayout(bindings),compute:{module,entryPoint:'perform'}})
   const cloth=await fabric(gpu,scene,values,bones,watch,pivots,clothCode)
   function update(cmd,power,timers){
     if(!parts.count)return

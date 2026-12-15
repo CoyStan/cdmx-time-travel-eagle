@@ -54,7 +54,7 @@ export function opticalWaves(){
   return out
 }
 
-export async function lakeSpectrum(gpu,globals,frame,maps){
+export async function lakeSpectrum(gpu,globals,frame,sceneReady){
   const {layout,group,device,shader,buffer,pipelineLayout}=gpu
   const C=GPUShaderStage.COMPUTE,S=GPUBufferUsage.STORAGE
   const options=layout('Optical wave bands',[[C,'read-only-storage'],[C,'storage'],[C,'write-only',{format:'rgba8unorm'}]])
@@ -68,6 +68,7 @@ export async function lakeSpectrum(gpu,globals,frame,maps){
   const config=pipelineLayout(globals,options)
   const [row,column]=await Promise.all(['spectrumX','spectrumY'].map(entryPoint=>
     device.createComputePipelineAsync({label:entryPoint,layout:config,compute:{module,entryPoint}})))
+  const {maps}=await sceneReady
   return (cmd,header,timers)=>{
     const pass=cmd.beginComputePass({label:'Wave optics',...timers.mark('Wave optics')})
     pass.setBindGroup(0,header);pass.setBindGroup(1,batch)

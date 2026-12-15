@@ -169,7 +169,13 @@ export function frustum(target,m){
     for(let j=0;j<4;j++)target[k+j]*=f
   }
 }
-export async function indirect(gpu,scene,source,actorCode,depthCode,solids,flowCode,water,clothCode,quillCode){
+// This layout is fixed across districts. The GPU can compile against it
+// before any model data arrives, then bind the same layout to the scene.
+export function visibleGeometry(gpu){
+  return gpu.layout('Visible geometry',Array.from({length:8},()=>[GPUShaderStage.VERTEX,'read-only-storage']))
+}
+
+export async function indirect(gpu,scene,source,actors,depthCode,solids,water,clothCode,quillCode,materials=visibleGeometry(gpu)){
   const {device,layout,pipelineLayout,buffer,group}=gpu
   const {models,pack}=scene
   const {values,bounds,count}=scene.seal()
@@ -189,11 +195,11 @@ export async function indirect(gpu,scene,source,actorCode,depthCode,solids,flowC
   const C=GPUShaderStage.COMPUTE
   const bind=layout('Visibility',[[C,'uniform'],[C,'read-only-storage'],[C,'storage'],[C,'storage'],
     ...Array.from({length:5},()=>[C,'read-only-storage'])])
-  const compute=await device.createComputePipelineAsync({label:'Select draws',layout:pipelineLayout(bind),compute:{module,entryPoint:'classify'}})
-  const V=GPUShaderStage.VERTEX
-  const company=await acting(gpu,scene,objects,actorCode,flowCode,water,values,clothCode)
-  const quills=await plumage(gpu,pack,palette,quillCode)
-  const materials=layout('Visible geometry',Array.from({length:8},()=>[V,'read-only-storage']))
+  const [compute,company,quills]=await Promise.all([
+    device.createComputePipelineAsync({label:'Select draws',layout:pipelineLayout(bind),compute:{module,entryPoint:'classify'}}),
+    acting(gpu,scene,objects,actors,water,values,clothCode),
+    plumage(gpu,pack,palette,quillCode)
+  ])
   function view(label,mask,receiverReach,receiverGuard){
     const last=56+4*receiverLimit
     const data=new Float32Array(last+4)

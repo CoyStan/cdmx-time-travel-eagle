@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs'
 import {gunzipSync} from 'node:zlib'
 import {create,globals,software} from './dawn.mjs'
 import {graphics} from '../../src/native/device.js'
-import {acting} from '../../src/native/company.js'
+import {acting,prepareActors} from '../../src/native/company.js'
 import {waterline} from '../../src/native/swell.js'
 import {millCode} from '../../src/native/ranges.js'
 import {STRIDE} from '../../src/native/materials.js'
@@ -69,7 +69,8 @@ export async function actorStage(gpu,{scene,stage}){
   const code=load('oar')+load('likeness')+load('actors')+load('recovery')+load('trade')+millCode+load('cooking')
   const instances=buffer('World transforms',stage.values.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST)
   const spheres=buffer('World bounds',stage.bounds.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST)
-  const cast=await acting(gpu,scene,instances,code,load('passers'),pool,stage.values,load('fabric'))
+  const programs=await prepareActors(gpu,code,load('passers'))
+  const cast=await acting(gpu,scene,instances,programs,pool,stage.values,load('fabric'))
   const timers={mark(){return {}}}
   function draw(encoder,s,fresh=false){
     if(fresh)scene.company.watch[8]=1

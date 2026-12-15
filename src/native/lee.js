@@ -3,17 +3,26 @@ import code from './shaders/lee.wgsl?raw'
 
 // Integrate upwind obstacles and shoreline influence during lighting
 // warmup. Use the spare part of the lower hemisphere for the result.
-export async function windAndDepth(gpu,globals,frame,command,header,maps,roofs,shore){
-  const {layout,group,shader,device,pipelineLayout}=gpu
+export async function prepareWind({layout,shader,device,pipelineLayout},globals,frame){
   const C=GPUShaderStage.COMPUTE
   const block=layout('Upwind skyline',[[C,'depth'],[C,'float'],[C,'write-only',{format:'rgba8unorm'}]])
+  const mixLayout=layout('Channel transport',[null,[C,'float'],[C,'write-only',{format:'rgba8unorm'}],[C,'float'],[C,'write-only',{format:'rgba16float'}]])
+  const shape=pipelineLayout(globals,mixLayout)
+  const module=await shader('Fetch across the valley',frame+code+transport)
+  const pipeline=await device.createComputePipelineAsync({label:'Lee',layout:pipelineLayout(globals,block),
+    compute:{module,entryPoint:'shelter'}})
+  const entries=['siltSources','channelHead','channelFlow','meander','estuary']
+  const stages=await Promise.all(entries.map(entryPoint=>device.createComputePipelineAsync({
+    layout:shape,label:entryPoint,compute:{module,entryPoint}
+  })))
+  return {block,pipeline,mixLayout,stages}
+}
+
+export function windAndDepth({device,group},{block,pipeline,mixLayout,stages},command,header,maps,roofs,shore){
   const side=1344
   const field=device.createTexture({label:'Wind, depth and sediment',size:[side,side],format:'rgba8unorm',
     usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.COPY_SRC})
   const options=group('Roofs and banks',block,[roofs,shore,field])
-  const module=await shader('Fetch across the valley',frame+code+transport)
-  const pipeline=await device.createComputePipelineAsync({label:'Lee',layout:pipelineLayout(globals,block),
-    compute:{module,entryPoint:'shelter'}})
   const pass=command.beginComputePass({label:'Windward cover'})
   pass.setPipeline(pipeline)
   pass.setBindGroup(0,header)
@@ -27,13 +36,7 @@ export async function windAndDepth(gpu,globals,frame,command,header,maps,roofs,s
     usage:GPUTextureUsage.STORAGE_BINDING|(readable?GPUTextureUsage.TEXTURE_BINDING:GPUTextureUsage.COPY_SRC)})
   const strip=target('Pressure, dissolved and suspended matter',[2048,512],'rgba8unorm',false)
   const pair=[0,1].map(k=>target('Tracer field '+k,[1024,1024],'rgba16float',true))
-  const mixLayout=layout('Channel transport',[null,[C,'float'],[C,'write-only',{format:'rgba8unorm'}],[C,'float'],[C,'write-only',{format:'rgba16float'}]])
-  const shape=pipelineLayout(globals,mixLayout)
   const inputs=pair.map((t,i)=>group('Channel step '+i,mixLayout,[null,shore,strip,t,pair[1-i]]))
-  const entries=['siltSources','channelHead','channelFlow','meander','estuary']
-  const stages=await Promise.all(entries.map(entryPoint=>device.createComputePipelineAsync({
-    layout:shape,label:entryPoint,compute:{module,entryPoint}
-  })))
   const water=command.beginComputePass({label:'Settling and suspended sediment'})
   water.setBindGroup(0,header)
   let step=0

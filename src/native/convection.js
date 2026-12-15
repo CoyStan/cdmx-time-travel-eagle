@@ -3,7 +3,7 @@ import shaderCode from './shaders/convection.wgsl?raw'
 // Ray march once per direction, including off-camera directions. Use
 // the resulting lighting under the panoramic horizon to stay inside
 // WebGPU's binding limits even for the four additional lake images.
-export async function convection(gpu,globals,frameCode,maps){
+export async function convection(gpu,globals,frameCode,sceneReady){
   const {device,layout,group,shader,pipelineLayout}=gpu
   const C=GPUShaderStage.COMPUTE
   const access=layout('Weather layer',[[C,'float',{viewDimension:'3d'}],[C,'filtering'],
@@ -17,8 +17,6 @@ export async function convection(gpu,globals,frameCode,maps){
   const field=device.createTexture({label:'Moving light on the dome',size,format:'rgba8unorm',
     usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.COPY_SRC})
   const sampler=device.createSampler({addressModeU:'repeat',addressModeV:'repeat',addressModeW:'repeat',minFilter:'linear',magFilter:'linear'})
-  const inputs=group('Convective weather',access,[maps.cumulus,sampler,field,maps.eddies])
-  const sparse=group('Bank of clouds',tracking,[maps.cumulus,sampler,null,maps.eddies,sampled])
   const combine=group('Sky continuity',resolve,[null,null,field,null,null,sampled])
   const module=await shader('Cumulus and sky return',frameCode+shaderCode)
   const solve=(label,entryPoint,options=access)=>device.createComputePipelineAsync({label,layout:pipelineLayout(globals,options),
@@ -27,6 +25,9 @@ export async function convection(gpu,globals,frameCode,maps){
     solve('Sampling the sky','track',tracking),solve('Retain sky radiance','resolveDome',resolve),
     solve('Sky radiance','convection'),solve('Sky hemispheres','skyIntegral')
   ])
+  const {maps}=await sceneReady
+  const inputs=group('Convective weather',access,[maps.cumulus,sampler,field,maps.eddies])
+  const sparse=group('Bank of clouds',tracking,[maps.cumulus,sampler,null,maps.eddies,sampled])
   let initial=true
   return (cmd,header,timers,carry,full)=>{
     if(initial){
