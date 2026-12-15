@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#142222">
+<title>Tenochtitlan • Flight of the Eagle</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./src/game.css">
+<link rel="stylesheet" href="./src/native/flight.css">
+</head>
+<body class="ready">
+<canvas id="world" aria-label="Flight over Tenochtitlan"></canvas>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="wings" viewBox="0 0 84 58">
+  <g fill="currentColor">
+    <path d="M0 8 32 15 41 25 31 23 6 16ZM7 20 32 26 38 32 17 28ZM17 31 38 35 39 39 26 38ZM26 41 37 42 34 48Z"/>
+    <path transform="translate(84 0) scale(-1 1)" d="M0 8 32 15 41 25 31 23 6 16ZM7 20 32 26 38 32 17 28ZM17 31 38 35 39 39 26 38ZM26 41 37 42 34 48Z"/>
+    <path d="m42 28-5-3 5 16 5-16ZM42 42l-5 9 5 6 5-6Z"/>
+    <circle cx="42" cy="12" r="5"/>
+  </g>
+  <path stroke="currentColor" stroke-width="2.2" fill="none" d="M32 12a10 10 0 0 1 20 0M26 11l-4-2m36 2 4-2"/>
+</symbol>
+<symbol id="feather" viewBox="0 0 18 25">
+  <path fill="currentColor" stroke="none" d="M2 23 6.2 13 5 14Q5.7 2 16.4 1L16 7.4 12.2 11.5 15.7 10.2Q14 17.1 7 19L5 19 13.3 5.2 3.1 24Z"/>
+</symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M9 4H4v5m0 6v5h5m6 0h5v-5m0-6V4h-5"/></symbol>
+<symbol id="bars" viewBox="0 0 24 24"><path stroke-width="3.4" stroke-linecap="butt" d="M8 5v14m8-14v14"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l13-8Z"/></symbol>
+<symbol id="speedIcon" viewBox="0 0 24 24"><path d="M2 8h14a3 3 0 1 0-3-3M5 12h14a2 2 0 1 1-2 2M1 16h9a2.5 2.5 0 1 1-2.5 2.5"/></symbol>
+<symbol id="altIcon" viewBox="0 0 24 24"><path d="m2 19 7-13 4 7 3-5 6 11H2Zm4-7 3 1 2-2"/></symbol>
+</svg>
+<div id="hud">
+  <header>
+    <div id="identity">
+      <svg><use href="#wings"/></svg>
+      <div><h1>Tenochtitlan</h1><div class="era">Lake Texcoco <span>◆</span> 1519</div></div>
+    </div>
+    <canvas id="compass" width="820" height="108"></canvas>
+    <nav>
+      <button id="repeatFlight" hidden aria-label="Retry this approach">↻</button>
+      <button id="expand" title="Fullscreen (L)" aria-label="Fullscreen"><svg><use href="#full"/></svg></button>
+      <button id="pause" title="Pause and flight guide (Esc)" aria-label="Pause and flight guide"><svg><use href="#bars"/></svg></button>
+    </nav>
+  </header>
+  <section id="line" hidden aria-label="Current flight line">
+    <div><b id="points"></b><span id="links"></span></div>
+    <div id="lineTrack"><i id="duration"></i></div>
+    <div id="move"></div>
+  </section>
+  <div id="cue" hidden><kbd class="desktop">Space</kbd><span class="touch">Tap flap</span> <span id="maneuver">Vault</span></div>
+  <div id="glanceTip" class="desktop" hidden>Hold <kbd>B</kbd> to look back</div>
+  <div id="scope" hidden><span id="focusRead" hidden>Focus &nbsp; ¼×</span><span id="lookRead" hidden></span></div>
+  <button id="recall" hidden><kbd class="desktop">X</kbd> Replay</button>
+  <button id="mapButton" title="Flight map and routes (Tab)" aria-label="Open flight map and routes"><canvas id="map" width="400" height="400"></canvas></button>
+  <section id="telemetry">
+    <div id="condition"><i></i><span id="mode">Gliding</span><i></i></div>
+    <div class="readings">
+      <div><strong id="speed">65</strong><small><svg><use href="#speedIcon"/></svg>km/h</small></div>
+      <div><strong id="height">30</strong><small><svg><use href="#altIcon"/></svg>m</small></div>
+    </div>
+  </section>
+  <section id="launch">
+    <div id="launchActions">
+    <button id="fly"><span class="key launchKey">Space</span><svg class="touch"><use href="#play"/></svg>Take flight</button>
+    <button id="windows" aria-label="Window run through three workshops"><svg viewBox="0 0 26 22"><path d="M3 8V3h20v5m0 6v5H3v-5M1 11l9 1 3 3 3-3 9-1M8 11l5 1 5-1"/></svg><span class="key padOnly">Y</span>Window run</button>
+    <button id="tour" title="Steer at any time to take over"><svg><use href="#play"/></svg>Guided flight <span class="key desktop">G</span></button>
+    </div>
+    <div id="hints" class="desktop">
+      <div><kbd>A</kbd><kbd>D</kbd> Steer</div><div><kbd>S</kbd><kbd>W</kbd> Climb / Dive</div>
+      <div><kbd>Shift</kbd> Skim</div><div><kbd>E</kbd> Tuck / Grip</div><button id="openGuide"><kbd>Tab</kbd> Flight guide</button>
+    </div>
+    <div id="touchHint" class="touch">Drag down to climb &nbsp; · &nbsp; <button id="touchGuide">Flight guide ›</button></div>
+  </section>
+  <div id="flightHelp" class="desktop"><kbd>Space</kbd> Vault or flap <kbd>Shift</kbd> Skim <kbd>F</kbd> Plunge <kbd>E</kbd> Tuck <kbd>Z</kbd> Focus <kbd>Esc</kbd> Guide</div>
+  <section id="lesson" hidden>
+    <div class="lessonTitle"><span id="lessonName"></span><i><b id="lessonBar"></b></i><span id="lessonCount"></span></div>
+    <div class="lessonHelp"><span id="lessonKeys"></span><span id="lessonNote"></span></div>
+  </section>
+  <div id="notice" aria-live="polite"><small></small><div></div></div>
+  <div id="trial" hidden>
+    <div id="progress"><span id="trialName"></span><span id="gateCount"></span><time id="raceClock"></time></div>
+    <div id="gateTrack"><i id="progressTrack"></i></div>
+    <div id="steer"><b id="glyph"></b><span id="range"></span><span id="split" hidden></span><button id="retry" hidden><kbd class="desktop">R</kbd> Retry</button></div>
+  </div>
+  <section id="finish" aria-live="polite" hidden>
+    <span id="finishTop"></span>
+    <div><time id="finishTime"></time><span id="finishFeathers"></span></div>
+    <div id="finishHint"></div>
+    <div><button id="again"><kbd class="desktop">R</kbd> Again</button><button id="next"><kbd class="desktop">N</kbd> Next</button></div>
+  </section>
+  <div id="objective"></div><div id="target"></div>
+  <div id="touchPilot" class="touch"><div id="stick"><b></b></div>
+    <button id="diveBtn">Skim</button><button id="flapBtn">Flap</button>
+    <button id="plungeBtn">Plunge</button>
+    <button id="tuckBtn">Tuck</button><button id="brakeBtn">Brake</button>
+    <button id="snatchBtn">Snatch</button><button id="focusBtn">Focus</button><button id="lookBtn">Back</button></div>
+</div>
+<div id="replay" hidden>
+  <div>
+    <div id="moments">
+      <button id="earlier" aria-label="Previous moment" title="Previous moment (↑)">‹</button>
+      <small id="replayName" aria-live="polite">Last flight</small>
+      <button id="later" aria-label="Next moment" title="Next moment (↓)">›</button>
+    </div>
+    <button id="replayPlay" title="Pause or play (Space)">Pause</button>
+    <button id="replayView" title="Switch camera (C)">Close-up</button>
+    <input id="seek" type="range" min="0" max="1" step=".001" aria-label="Replay time">
+    <button id="practise" title="New free flight with fresh scores and cargo. Pause to pick the spot."><span>Try approach</span><kbd class="desktop">Y</kbd></button>
+    <button id="raceLine" hidden>Race line<kbd class="desktop">R</kbd></button>
+    <button id="replayExit">Back to flight <kbd class="desktop">X</kbd></button>
+  </div>
+</div>
+<div id="photo" hidden>
+  <div id="photoBar"><small class="desktop">Drag to orbit &nbsp; · &nbsp; Scroll to zoom</small>
+  <button id="photoBird">Hide eagle</button><button id="photoSave">Save photo</button><button id="photoExit">Back to flight</button></div>
+</div>
+<template id="pin"><svg aria-hidden="true"><use href="#feather"/></svg></template>
+<div id="pauseScreen" hidden>
+  <section role="dialog" aria-modal="true" aria-label="Flight guide">
+    <button id="close" aria-label="Close">×</button>
+    <div id="guideHeader"><h2>Flight guide</h2><span>Lake Texcoco &nbsp; ◆ &nbsp; 1519</span></div>
+    <div id="categories" role="group" aria-label="Choose a flight list">
+      <button id="moves" aria-controls="destinations" aria-pressed="true">Moves</button>
+      <button id="places" aria-controls="destinations" aria-pressed="false">Explore</button>
+      <button id="classic" aria-controls="routeList" aria-pressed="false">Courses</button>
+      <button id="skill" aria-controls="routeList" aria-pressed="false">Challenges</button>
+      <button id="controls" aria-controls="flightControls" aria-pressed="false">Controls</button>
+      <span id="tally" hidden><svg><use href="#feather"/></svg><span id="collected"></span></span>
+      <span id="placeRecord"><span id="placeScore"></span></span>
+    </div>
+    <div id="guide">
+      <div id="choices">
+        <div id="destinations"></div>
+        <div id="routeList" hidden></div>
+        <div id="legend" hidden>Earn one feather for finishing, one for time and one for skill. Keep clear of people and solid objects.</div>
+      </div>
+      <div id="depart">
+        <div id="island">
+          <canvas id="atlas" width="640" height="640" aria-label="Flight map with the selected departure"></canvas>
+          <div class="records">
+            <div class="stat">Longest skim <span id="record">0 m</span></div>
+            <div class="stat">Best line <span id="bestLine">0</span></div>
+            <div class="mapKey"><i></i> Open house</div>
+          </div>
+        </div>
+        <div id="placeInfo">
+          <h3><span id="placeName"></span><small id="startKeys"></small></h3>
+          <div id="placeTip"></div>
+        </div>
+        <div id="preview" hidden>
+          <h3><span id="routeName"></span><small id="routeLength"></small></h3>
+          <div id="routeHint"></div>
+          <div id="stars"><svg><use href="#feather"/></svg><span id="routeTime"></span><svg><use href="#feather"/></svg><span id="routeSkill"></span></div>
+        </div>
+      </div>
+    </div>
+    <div id="flightControls" hidden>
+      <div>
+        <div class="padOnly">
+          <h3>In flight</h3>
+          <div class="bindings">
+            <div><kbd>L</kbd> Bank &amp; pitch</div><div><kbd>R</kbd> Look around</div>
+            <div><kbd>RT</kbd> Skim</div><div><kbd>LT</kbd> Tuck wings</div>
+            <div><kbd>LB</kbd> Hold Focus</div><div><kbd>RB</kbd> Hold to snatch</div>
+            <div><kbd>A</kbd> Flap / push</div><div><kbd>Y</kbd> Look back</div>
+            <div><kbd>X</kbd> Brake</div><div><kbd>B</kbd> Plunge</div>
+          </div>
+          <p>On a standard controller, A is the bottom button, B right, X left and Y top. L and R are the sticks. Click L to start gliding.</p>
+          <h3>D-pad &amp; replay</h3>
+          <div class="bindings">
+            <div><kbd>↓</kbd> Camera</div><div><kbd>↑</kbd> Replay</div>
+            <div><kbd>←</kbd> Restart</div><div><kbd>→</kbd> Next flight</div>
+            <div><kbd>View</kbd> Display</div><div><kbd>Menu</kbd> Guide</div>
+          </div>
+          <p>In replay, use ↑ ↓ for highlights, ← → to seek and X for a close view. Pause with A and press Y to fly from that point. Press B to return.</p>
+          <p>In the guide, Y changes graphics quality and X opens photo mode.</p>
+        </div>
+        <div class="keyHelp">
+        <h3>In flight</h3>
+        <div class="bindings desktop">
+          <div><kbd>A</kbd><kbd>D</kbd> Bank</div><div><kbd>S</kbd><kbd>W</kbd> Climb / dive</div>
+          <div><kbd>Shift</kbd> Skim</div><div><kbd>Space</kbd> Flap / push</div>
+          <div><kbd>E</kbd> Tuck / Grip</div><div><kbd>Z</kbd> Hold Focus</div>
+          <div><kbd>J</kbd> Hold to snatch</div><div><kbd>B</kbd> Look back</div>
+          <div><kbd>Q</kbd> Brake</div><div><kbd>F</kbd> Plunge</div>
+        </div>
+        <p class="desktop">A standard controller works too. Move a stick to see its controls. Pull back (S or ↓) to climb. Push forward (W or ↑) to dive. Drag to fly and right-drag to look around. Tap Space as the feet touch water to skip, near a bow to vault or after a hit to recover.</p>
+        <p class="touch">Drag down to climb or up to dive. Hold Skim for low flight. Slide your thumb up to tuck, right to flap or diagonally up towards Brake. From Tuck, slide right to Focus or down and right to Flap. Slide back to release the second control.</p>
+        <h3>Camera &amp; replay</h3>
+        <div class="bindings desktop">
+          <div><kbd>C</kbd> Camera</div><div><kbd>X</kbd> Replay</div>
+          <div><kbd>V</kbd> Photo mode</div><div><kbd>H</kbd> Hide display</div>
+          <div><kbd>R</kbd> Restart</div><div><kbd>N</kbd> Next flight</div>
+          <div><kbd>G</kbd> Guided flight</div><div><kbd>L</kbd> Fullscreen</div>
+        </div>
+        <p class="desktop">In replay, use ↑ ↓ for highlights, ← → to seek and C for a close view. Pause with Space and press Y to fly from that point.</p>
+        <p class="touch">Hold Back to see who you startled. Tap Replay for another angle. Pause to start a new flight from a point on the timeline.</p>
+        </div>
+      </div>
+      <div class="movesHelp">
+        <h3>Link your moves</h3>
+        <p><b>Through the house</b> Find a pair of turquoise lines on the map. Line up the light in the far window, hold Tuck and fly through. Tap Flap at the far sill to burst into the street.</p>
+        <p><b>Talon slide</b> Hold Tuck along a wall or roof. Steer up or down, tap Brake while gripping to reverse, or tap Flap to kick off. Head on, turn either way or climb straight over.</p>
+        <p><b>Focus turn</b> Hold Focus to slow the city. Bank hard and release just before 90° or 180°. A tucked turn holds the height of the window.</p>
+        <p><b>Flower snatch</b> Hold Snatch until the claws close. Look back to see the reaction, or skim and tap Flap as the flowers touch the water.</p>
+        <p><b>Bow wave</b> Stay low and fast to smash a hull. Tap Flap on approach for a vault. Clip the side to rock the boat and scatter its cargo.</p>
+        <p><b>Power turn</b> Brake, flap and bank hard. Release into a skim as the canal comes into view.</p>
+        <p><b>Underwater</b> Hold Plunge, then release to surface. Tap Flap as your wings level for a breach.</p>
+      </div>
+    </div>
+    <div id="guideKeys" class="desktop"><span>← → &nbsp; Lists</span><span>↑ ↓ &nbsp; Choose</span><span>Enter &nbsp; Fly</span><span>Esc &nbsp; Back</span></div>
+    <div id="resumeBar"><button id="resume">Resume flight</button><button id="photoStart">Photo mode <span class="desktop">· V</span></button><button type="button" id="sunlightShift" title="Open a new flight in a separate tab"></button><button id="quality">Graphics · High</button></div>
+    <footer>An imagined flight over the Mexica capital in 1519</footer>
+  </section>
+</div>
+<div id="loading">
+  <svg><use href="#wings"/></svg>
+  <h2>Tenochtitlan</h2>
+  <small>Lake Texcoco &nbsp; ◆ &nbsp; 1519</small>
+  <div id="loadBar" role="progressbar" aria-label="Loading the city" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  <div id="loadLabel"><span id="loadStep">Preparing flight</span><span id="loadPercent">0%</span></div>
+</div>
+<script type="module" src="./src/native/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+output/
+Tenochtitlan.html
+.playwright-cli/
+.DS_Store
+*.blend1
+*.log
+.env
+.env.*
+

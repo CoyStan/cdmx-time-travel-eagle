@@ -1,0 +1,1 @@
+{"name":"eagle-headless","private":true,"type":"module","dependencies":{"linkedom":"^0.18.15","webgpu":"^0.6.2"}}

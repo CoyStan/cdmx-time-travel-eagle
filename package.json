@@ -1,0 +1,34 @@
+{
+  "name": "tenochtitlan",
+  "version": "1.0.0",
+  "description": "A playable eagle flight over a living, imagined Tenochtitlan in 1519.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build --base=./",
+    "preview": "vite preview",
+    "package": "npm run build && node scripts/offline.js",
+    "low": "node scripts/offline.js --low",
+    "live": "node scripts/offline.js --live",
+    "sculpt": "node scripts/sculpt.mjs",
+    "stage": "node scripts/offline.js --stage",
+    "start": "node scripts/serve.mjs",
+    "verify-art": "node scripts/check-sculpt.mjs",
+    "postbuild": "node scripts/credits.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/cinzel": "^5.3.1",
+    "gl-matrix": "^3.4.4",
+    "three": "^0.180.0"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@playwright/cli": "^0.1.26",
+    "meshoptimizer": "^1.3.0",
+    "pngjs": "^7.0.0",
+    "vite": "^7.3.8"
+  },
+  "private": true
+}
