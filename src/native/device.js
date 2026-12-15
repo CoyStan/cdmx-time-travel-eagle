@@ -11,7 +11,8 @@ export async function graphics(canvas,onError){
   const device=await adapter.requestDevice({label:'Valley of Mexico',requiredFeatures:requested,
     requiredLimits:{...(deferred?{maxColorAttachmentBytesPerSample:128}:{}),maxTextureDimension2D:Math.min(16384,adapter.limits.maxTextureDimension2D),maxSampledTexturesPerShaderStage:Math.min(25,adapter.limits.maxSampledTexturesPerShaderStage)}})
   const {vendor,architecture,description}=adapter.info
-  const info={vendor,architecture,description,requested,shaders:[],errors:[],lighting:deferred?'late':'forward'}
+  const platform=navigator.userAgentData?.platform||navigator.platform||''
+  const info={vendor,architecture,description,platform,requested,shaders:[],errors:[],lighting:deferred?'late':'forward'}
   const fail=(error)=>{const msg=error?.message||String(error);info.errors.push(msg);onError(msg)}
   device.addEventListener('uncapturederror',e=>{e.preventDefault();fail(e.error)})
   device.lost.then(data=>{if(data.reason!=='destroyed')fail('GPU device lost. '+data.message)})

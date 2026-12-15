@@ -8,6 +8,8 @@ Fly over an imagined Tenochtitlan in 1519. Skim the main canal, thread the alley
 
 Use a recent desktop Chrome with hardware acceleration and WebGPU. The first visit downloads roughly 380 MB of city geometry, lighting and art. Give the game time to prepare its shadows before you take off. There is no audio.
 
+Macs use the compact material shader from the flight film. It keeps the city, controls and flight physics intact while reducing the load on the Metal shader compiler. If graphics startup fails, try [compatibility mode](https://nim442.github.io/cdmx-eagle/?materials=portable). The game can restart once after a graphics interruption. If that fails, use the retry button or expand **Technical details** to see the error.
+
 ## First flight
 
 Choose **Take flight**. Bank toward the open water with **A** and **D**. Hold **Shift** to skim, then pull back with **S** to clear the rooftops. Try catching a wall with **E** and jumping away with **Space**.

@@ -58,7 +58,7 @@ import clipping from './shaders/clipped.wgsl?raw'
 import alphaCode from './shaders/coverage.wgsl?raw'
 import colorCode from './shaders/world.wgsl?raw'
 import portableCode from './shaders/portable.wgsl?raw'
-import {surfaceChoice,launchSurfaces} from './surface-launch.js'
+import {surfaceChoice,launchSurfaces,pipelineCompiler} from './surface-launch.js'
 import skyCode from './shaders/skylight.wgsl?raw'
 import lakeOptics from './shaders/lake-optics.wgsl?raw'
 import waterCode from './shaders/water.wgsl?raw'
@@ -180,6 +180,7 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const solved=initial==='split'?layout('Light after materials',cityOnly(sunSlots)):null
   const stack=solved?splitLight(gpu,frameSlots,globals,draws.materials,solved,lakeLight):null
   info.materials=initial
+  const compile=pipelineCompiler(device,info)
   const {rig,modules}=surfacePrograms(compact,clip,!!late,initial)
   const [world,solid,sky,water]=await Promise.all(modules.map(([name,source])=>shader(name,source)))
   const depthLayout=pipelineLayout(globals,draws.materials)
@@ -188,7 +189,7 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const lakeLayout=pipelineLayout(waterFrame,draws.materials,lakeLight,lake)
   const skyboxLayout=pipelineLayout(globals)
   function pipeline(label,module,layout,vertex,entryPoint,targets,depthStencil,buffers){
-    return device.createRenderPipelineAsync({label,layout,vertex:{module,entryPoint:vertex,buffers},fragment:{module,entryPoint,targets},
+    return compile({label,layout,vertex:{module,entryPoint:vertex,buffers},fragment:{module,entryPoint,targets},
       primitive:{topology:'triangle-list',cullMode:'none'},depthStencil})
   }
   const slope={...writing,depthBias:1,depthBiasSlopeScale:1.11,depthBiasClamp:.00063}
@@ -240,7 +241,7 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
     surfaces,
     reflectedSun?pipeline('Diffuse reflectors',world,depthLayout,'sunlightVertex','sunSolid',fluxTargets,slope,attributes):null,
     reflectedSun?pipeline('Perforated reflectors',world,depthLayout,'sunlightVertex','sunCutout',fluxTargets,slope,attributes):null,
-    device.createRenderPipelineAsync({label:'Solid depth',layout:depthLayout,
+    compile({label:'Solid depth',layout:depthLayout,
       vertex:{module:solid,entryPoint:'depthOnly',buffers:attributes},depthStencil:slope}),
     pipeline('Shadow casting',world,depthLayout,'shadowVertex','shadowDepth',[],slope,attributes),
     pipeline('Height cache',world,depthLayout,'shadowVertex','shadowDepth',[],writing,attributes),

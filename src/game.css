@@ -85,6 +85,12 @@ footer{text-align:center;opacity:.54;letter-spacing:.04em;font-size:11px;margin-
 #loadPercent{color:var(--gold)}
 #loading.failed small{max-width:min(600px,83vw);text-transform:none;text-align:center;letter-spacing:.03em;font-size:15px;overflow-wrap:anywhere}
 #loading.failed #loadBar,#loading.failed #loadLabel{display:none}
+#loading.failed{pointer-events:auto;overflow:auto;padding:20px}
+#loadRetry[hidden],#loading:not(.failed) #loadDetails{display:none}
+#loadRetry{padding:12px 20px;border:1px solid var(--gold);border-radius:24px;color:var(--gold)}
+#loadDetails{font:13px/1.5 system-ui;max-width:min(600px,85vw);text-align:center}
+#loadDetails summary{cursor:pointer}
+#loadError{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;text-align:left}
 @media(max-width:1000px){
   h1{font-size:17px}#identity{gap:9px}#identity svg{width:45px}.era{font-size:9px}
   #telemetry{width:134px}strong{font-size:28px}#hints{gap:11px}#hints,#flightHelp{font-size:11px}#compass{width:27vw}

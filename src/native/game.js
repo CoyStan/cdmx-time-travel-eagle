@@ -1,4 +1,5 @@
 import './new-flight.js'
+import {compilerInterrupted,recoveryURL,portableURL} from './surface-launch.js'
 import './swoop.css'
 import './guide.css'
 import {flightPad} from './gamepad.js'
@@ -35,6 +36,8 @@ const canvas=$('world')
 const sites=freeSites.slice()
 const departures=sites.map(site=>site.start)
 const errors=window.flightErrors=[]
+const splash=$('loading')
+let recovering=false
 let level=-1
 function loading(label,fraction){
   const stage=$('loading'),n=Math.round(100*fraction)
@@ -49,11 +52,32 @@ function fail(e){
   const text=e?.message||String(e)
   if(errors.length>4)return
   errors.push(text);console.error(e)
-  const el=$('loading')
+  const el=splash
   if(el){
+    if(!el.isConnected)document.body.append(el)
     el.style.opacity=1
     el.classList.add('failed')
-    el.querySelector('small').textContent=text.slice(0,330)
+    if(recovering)return
+    const message=el.querySelector('small')
+    $('loadError').textContent=text
+    const retry=recoveryURL(location.href,e)
+    if(retry){
+      recovering=true
+      message.textContent='Graphics startup was interrupted. Retrying in compatibility mode…'
+      setTimeout(()=>location.replace(retry),1500)
+      return
+    }
+    message.textContent=compilerInterrupted(e)
+      ?'The graphics driver stopped while preparing the scene. Please try again.'
+      :text.split('\n')[0].slice(0,250)
+    const again=$('loadRetry')
+    again.hidden=false
+    again.textContent=navigator.gpu?'Retry in compatibility mode':'Reload'
+    again.onclick=()=>{
+      const next=navigator.gpu?portableURL(location.href):location.href
+      if(next===location.href)location.reload()
+      else location.replace(next)
+    }
   }
 }
 async function boot(){
@@ -484,7 +508,7 @@ function frame(now){
   look.restore()
   if(flying&&!guide)replay.capture(state,time)
   debug.status={time,mode,flying,paused,photo,guide:!!guide,focus:clock.speed,glance:look.mode}
-  if(++counter===2&&!debug.ready){
+  if(++counter===2&&!debug.ready&&!errors.length){
     debug.ready=true
     boot.ready=performance.now()
     loading('Ready to fly',1)
