@@ -9,3 +9,7 @@ Tenochtitlan.html
 .env
 .env.*
 
+
+capture/render/
+capture/proof/
+capture/frames/

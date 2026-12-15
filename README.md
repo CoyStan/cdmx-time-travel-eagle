@@ -2,7 +2,7 @@
 
 Fly over an imagined Tenochtitlan in 1519. Skim the main canal, thread the alleys and launch off a wall with your talons. Pull up above the temples to see the lake and the mountains beyond the city.
 
-[**Play in your browser**](https://nim442.github.io/cdmx-eagle/) · [Design prompts](prompts/) · [Art and historical references](art/REFERENCES.md) · [Credits](CREDITS.md)
+[**Play in your browser**](https://nim442.github.io/cdmx-eagle/) · [Design prompts](prompts/) · [120 fps film recipe](capture/) · [Art and historical references](art/REFERENCES.md) · [Credits](CREDITS.md)
 
 [![An eagle flying low down the main canal in Tenochtitlan](docs/canal.jpg)](https://nim442.github.io/cdmx-eagle/)
 

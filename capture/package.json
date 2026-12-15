@@ -1,0 +1,14 @@
+{
+  "name": "cdmx-cinematic-capture",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "webgpu": "0.6.2",
+    "linkedom": "0.18.15",
+    "@napi-rs/canvas": "1.2.1"
+  }
+}
