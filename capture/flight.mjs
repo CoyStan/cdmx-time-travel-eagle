@@ -80,10 +80,10 @@ const z = spline([
   [36, -440],
 ])
 const rise = spline([
-  [5.39, 0.23],
-  [5.67, 1.94],
-  [6, 5.21],
-  [6.9, 10.35],
+  [5.39, 2.06],
+  [5.67, 4.2],
+  [6, 6.91],
+  [6.9, 10.78],
   [8, 12.4],
   [9, 15.5],
   [10, 22.8],
@@ -101,18 +101,18 @@ const rise = spline([
   [36, 728],
 ])
 function y(t) {
-  if (t < 5.28)
-    return 0.238 + 2.02 * (1 - S(-1.0, 1.72, t)) + 0.011 * sin(3.07 * t) * (1 - S(5.1, 5.28, t))
+  if (t < 4.98)
+    return 0.238 + 2.02 * (1 - S(-1.0, 1.72, t)) + 0.011 * sin(3.07 * t) * (1 - S(4.76, 4.98, t))
   if (t < 5.7) {
-    const u = (t - 5.28) / 0.42
+    const u = (t - 4.98) / 0.72
     return (
       0.238 +
-      0.42 *
+      0.72 *
         u *
         u *
-        ((3 * (rise(5.7) - 0.238)) / 0.42 -
+        ((3 * (rise(5.7) - 0.238)) / 0.72 -
           diff(rise, 5.7) +
-          u * (diff(rise, 5.7) - (2 * (rise(5.7) - 0.238)) / 0.42))
+          u * (diff(rise, 5.7) - (2 * (rise(5.7) - 0.238)) / 0.72))
     )
   }
   return rise(t)
@@ -256,12 +256,14 @@ export function pose(g, s, t, dt, time) {
   e.root.position.y += 0.023 * (1 - skim) * sin(1.72 * t)
   e.root.rotation.set(pitch + 0.033 * sin(2.1 * t) * (1 - skim), yaw, bank)
   e.update(dt, { ...s, time, above: [0, 0] })
+  // Duck below the bridge deck before rising above the flower canoe.
   const fov = lens(t),
-    d = distance(t),
+    d = distance(t) - 0.4 * G(t, 5.275, 0.78),
     azimuth = az(t) * D,
-    el = tilt(t) * D
+    el = (tilt(t) + 6.3 * G(t, 5.52, 0.82)) * D
   const yFr =
-    0.666 +
+    0.666 -
+    0.149 * G(t, 5.46, 0.49) +
     0.036 * G(t, 3, 1.5) -
     0.093 * G(t, 11.4, 2.7) -
     0.078 * G(t, 24.16, 1.93) +
