@@ -25,7 +25,7 @@ import {director,launch} from '../tour.js'
 import {instruments} from './instruments.js'
 import {playback} from './replay.js'
 import {focusClock,frameDelta} from './focus.js'
-import {freeSites} from './sites.js'
+import {freeSites,glideDeparture} from './sites.js'
 import {routeGuide,waiting} from './route-guide.js'
 import {glance} from './glance.js'
 import {stickAxis,skimAction,brakeAction,tuckAction} from './thumb.js'
@@ -179,6 +179,14 @@ let initialMode=queryMode
 if(!initialMode)try{initialMode=localStorage.getItem(preference)}catch{}
 function selectFlight(realistic,save=false){
   state.realistic=realistic
+  const launch=realistic?glideDeparture:sites[0].start
+  if(departures[0]!==launch){
+    departures[0]=launch
+    if(!flying){
+      pilot.reset(...launch)
+      state.firstDive=true
+    }
+  }
   const name=realistic?'realistic':'arcade'
   document.documentElement.classList.toggle('realistic',realistic)
   for(const button of handling.children)

@@ -1,6 +1,10 @@
 import {starts} from '../navigation.js'
 import {launches} from './courses.js'
 
+// Take a straight line just left of centre for an unpowered skim.
+// The regular canal departure is lined up with a boat to vault.
+export const glideDeparture=[-2,8.8,271,0,24]
+
 // A departure chooses an initial pose and phase of the working city.
 // The people and boats still move freely, including on the return leg.
 export const freeSites=[

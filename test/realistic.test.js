@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {glide} from '../scripts/glide.mjs'
+import {field} from '../scripts/flight-lines.mjs'
+import {glideDeparture} from '../src/native/sites.js'
 import {launches} from '../src/native/courses.js'
 
 // Exercise the game's native pilot, including its assist, contact and
@@ -15,6 +17,18 @@ function run(controls,options={}){
   })
 }
 const pull={vertical:1}
+
+test('Realistic · the canal restart lets a new player skim and pull up clear of the boats',()=>{
+  const world=field()
+  world.s.realistic=true
+  const pass=world.run({
+    start:glideDeparture,plunge:true,at:3,duration:8,
+    input:t=>t<3.7?{stoop:true}:{vertical:1,soar:t>=4.2}
+  })
+  assert.equal(pass.hits,0)
+  assert.ok(pass.skim>40)
+  assert.ok(pass.position[1]>25)
+})
 
 test('Realistic · climbing on momentum rolls over into a glide while pull is still held',()=>{
   const {summary,trace}=run(()=>pull)
