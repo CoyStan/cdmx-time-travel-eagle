@@ -116,7 +116,7 @@ export function assistedFlight(city,ground,camera,eagle){
 }
 export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=false}={}) {
   const p=new V3()
-  const state={p,instinct}
+  const state={p,instinct,realistic:false}
   const gates=passages(city)
   const world=contact(city,ground,eagle)
   const arm=chase(world)
@@ -360,22 +360,30 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     const tall=16*Math.max(0,1.4-aspect)+(portrait?(wide?9:15)*smooth(1.09,.5,aspect):0)
     const surge=state.exitRush||0
     const seat=portrait&&!wide?carveSeat(state,aspect):null
-    const fov=(seat?.fov||0)+surge*9.15+(wide?61:first?77:47)+fast*15+tall+launch*8.4+tight*9.3+5.7*(state.windowView||0)+2.7*(state.wallView||0)+10.6*(state.wallRush||0)
-    camera.fov=damp(camera.fov,Math.min(104,fov),3.3+10.3*(seat?.snap||0)+surge*8.85+launch*11.6+tight*6.4+8.91*(state.wallRush||0)**3,dt)
+    // Keep the horizon steady on the canal. As the eagle clears the city,
+    // widen the view with altitude, so slowing in a climb won't zoom in.
+    const soaring=state.realistic&&portrait
+    const reveal=soaring?smooth(9,94,p.y):0
+    const lens=soaring?fast*5+(wide?15:26)*reveal:fast*15
+    const fov=(seat?.fov||0)+surge*9.15+(wide?61:first?77:47)+lens+tall+launch*8.4+tight*9.3+5.7*(state.windowView||0)+2.7*(state.wallView||0)+10.6*(state.wallRush||0)
+    camera.fov=damp(camera.fov,Math.min(104,fov),(soaring?1.9:3.3)+10.3*(seat?.snap||0)+surge*8.85+launch*11.6+tight*6.4+8.91*(state.wallRush||0)**3,dt)
     camera.updateProjectionMatrix()
     const hidePitch=clamp((p.y-1)/4)
     const pitchOffset=(wide?.262:.145)*(.47+.53*hidePitch)+clamp((p.y-43)/175)*.44
-    const camTarget=glide*(glide>0?.74:.90)-(first?.065:pitchOffset)
-    camPitch=damp(camPitch,camTarget,9.5,dt)
+    // Follow the long arc of a pull-up instead of nodding on each stroke.
+    const follow=soaring?(glide>0?.54:.77):(glide>0?.74:.90)
+    const camTarget=glide*follow-(first?.065:pitchOffset)-.14*reveal
+    camPitch=damp(camPitch,camTarget,soaring?4.8:9.5,dt)
     const tracking=state.manual&&!guided&&instinct
     const turn=tracking?state.focusTurn:0
-    camYaw+=diff(yaw+state.slip*.7+turn*.042*state.yawRate,camYaw)*(-Math.expm1(-dt*(tracking?21+18*turn:11.9)))
-    camBank=damp(camBank,bank*(first?.50:.175),7.6,dt)
+    const yawResponse=tracking?(soaring?9:21)+18*turn:11.9
+    camYaw+=diff(yaw+state.slip*.7+turn*.042*state.yawRate,camYaw)*(-Math.expm1(-dt*yawResponse))
+    camBank=damp(camBank,bank*(first?.50:soaring?.115:.175),soaring?4.9:7.6,dt)
     orbit=damp(orbit,controls.look||0,10,dt)
     look=damp(look,controls.tilt||0,10,dt)
     const head=camYaw+orbit+.0025*sin(time*1.78)+.0014*sin(time*3.12)
     const dip=clamp(camPitch+look+.0015*cos(time*2.76),-1.48,1.2)
-    const distance=(wide?6.65:4.48)*(portrait?1+clamp(.58*(1.52-aspect),0,.62):Math.max(1,1.52/aspect))
+    const distance=(wide?6.65:soaring?3.96+.52*reveal:4.48)*(portrait?1+clamp(.58*(1.52-aspect),0,.62):Math.max(1,1.52/aspect))
     const offset=(wide?.132:.139)+.017*fast
     state.heading=-yaw
     if(state.manual&&!guided){

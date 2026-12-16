@@ -14,8 +14,17 @@ Macs use the compact material shader from the flight film. It keeps the city, co
 
 Choose **Take flight**. Bank toward the open water with **A** and **D**. Hold **Shift** to skim, then pull back with **S** to clear the rooftops. Try catching a wall with **E** and jumping away with **Space**.
 
+### [Try Realistic flight](https://nim442.github.io/cdmx-eagle/?flight=realistic)
+
+Select **Realistic** on the title screen or in the flight guide, or press **M** while flying. **Arcade** is the original handling and the default for new players. The game remembers your choice in this browser.
+
+For a glide like the film, skim the canal, release **Shift** and pull back with **S**. Let the eagle rise with its wings spread. As it spends speed on the climb the nose will dip, even if you keep pulling back. Tap **Space** for a single wingbeat or hold it to sustain the climb. Push forward with **W** to turn height back into speed. A gentler chase camera follows the bank and opens up over the rooftops.
+
+The film uses a scripted path. Here you fly the route yourself. Both modes share the city's wind, close-quarters assists and contact moves.
+
 | Action | Keys |
 | --- | --- |
+| Switch between Arcade and Realistic | M |
 | Bank left or right | A / D |
 | Climb or dive | S / W |
 | Skim, tuck or grab | Shift, E |

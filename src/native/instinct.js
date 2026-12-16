@@ -310,7 +310,9 @@ export function sight(ground,spans,city){
     // after the breast has cleared it. Coast the last part of that
     // squeeze. A player stroke, or one needed to stay airborne, wins.
     const underEdge=room<.212&&s.compress>.4&&min(left,right)<1.19&&s.speed>14.6
-    if(!s.beating&&!s.pending&&s.autoBeat<=0&&want&&!underEdge&&(!s.windowFold||s.speed<11)){
+    // In Realistic, pulling back spends the energy of the glide. Only
+    // the pilot can ask for another stroke, even close to the surface.
+    if(!s.realistic&&!s.beating&&!s.pending&&s.autoBeat<=0&&want&&!underEdge&&(!s.windowFold||s.speed<11)){
       s.pending=1
       s.autoBeat=.445-.122*s.heave
     }

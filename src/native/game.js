@@ -172,6 +172,31 @@ let waitingForLaunch=false,launchNotice=false
 let guide=null,inspecting=false
 let photo=false,last=0,time=0,counter=0,flying=false,paused=false,mode=0,scale=1
 const keys=flightKeys()
+const handling=$('handling')
+const preference='eagle1519-flight'
+const queryMode=new URLSearchParams(location.search).get('flight')
+let initialMode=queryMode
+if(!initialMode)try{initialMode=localStorage.getItem(preference)}catch{}
+function selectFlight(realistic,save=false){
+  state.realistic=realistic
+  const name=realistic?'realistic':'arcade'
+  document.documentElement.classList.toggle('realistic',realistic)
+  for(const button of handling.children)
+    button.setAttribute('aria-pressed',String(button.dataset.flight===name))
+  if(!save)return
+  try{localStorage.setItem(preference,name)}catch{}
+  if(queryMode){
+    const url=new URL(location.href)
+    url.searchParams.set('flight',name)
+    try{history.replaceState(history.state,'',url)}catch{}
+  }
+  if(flying&&!paused)nav.toast(realistic?'Realistic':'Arcade','Flight mode',1.4)
+}
+selectFlight(initialMode==='realistic')
+for(const button of handling.children)button.onclick=()=>{
+  selectFlight(button.dataset.flight==='realistic',true)
+  button.blur()
+}
 // Distinct physical holds can outlive one another. Captures routinely
 // send lostpointercapture after pointerup, sometimes after another press.
 const holds=new Map(),grips=new Map()
@@ -277,6 +302,7 @@ function pause(open){
   paused=open
   $('pauseScreen').hidden=!open
   if(open){
+    $('guideHeader').append(handling)
     nav.menu()
     hud.menu()
     book.menu()
@@ -284,6 +310,7 @@ function pause(open){
     if(labels.keys)book.highlightCurrent()
     else $('resume').focus({preventScroll:true})
   }else{
+    if(handling.parentNode===$('guideHeader'))$('repeatFlight').before(handling)
     document.activeElement.blur()
     last=performance.now()
   }
@@ -332,6 +359,11 @@ function command(k,e){
     e?.preventDefault();pause(!paused);return
   }
   if(k==='KeyL'){full();return}
+  if(k==='KeyM'){
+    if(guide&&!paused)takeOver()
+    selectFlight(!state.realistic,true)
+    return
+  }
   if(k==='KeyG'){tour();return}
   if(paused){
     if(k==='Select'){book.selectCurrent();return}

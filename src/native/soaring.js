@@ -63,7 +63,10 @@ function stroke(s,dt,hold,drive){
     s.phase=s.pressure=s.strokePower=s.cadence=0
     return 0
   }
-  const cadence=2.52+.34*drive+.25*smooth(17,8,s.airspeed)+.16*abs(s.turn)
+  // Broad strokes in cruising flight, quicker recovery near takeoff.
+  // Animation and work share one clock, including a single tap.
+  const cadence=s.realistic?1.62+.26*smooth(22,12,s.airspeed)+.6*smooth(12,6,s.airspeed):
+    2.52+.34*drive+.25*smooth(17,8,s.airspeed)+.16*abs(s.turn)
   const prior=s.cycle
   s.cycle+=dt*cadence
   if(prior<.318&&s.cycle>=.318)s.beats++
@@ -79,16 +82,17 @@ function stroke(s,dt,hold,drive){
     }
   }
   const u=s.cycle
-  const attack=s.firstStroke?smooth(0,.123,u):1
-  const release=hold||s.pending?1:1-smooth(.809,1,u)
+  const attack=s.firstStroke?smooth(0,s.realistic?.284:.123,u):1
+  const release=hold||s.pending?1:1-smooth(s.realistic?.717:.809,1,u)
   s.cadence=cadence
   s.phase=u*TAU
   s.flap=decay(s.flap,1,27,dt)
-  s.strokePower=attack*release*(.86+.14*drive)
+  s.strokePower=attack*release*(s.realistic?.66+.23*drive:.86+.14*drive)
   // Raised cosine with unit area per cycle; the wrists and primaries
   // trail the upper arm. No drive is left over on the return to glide.
-  const q=clamp((u-.287)/.563)
-  s.pressure=(1-cos(q*TAU))/.563
+  const width=s.realistic?.737:.563
+  const q=clamp((u-(s.realistic?.183:.287))/width)
+  s.pressure=(1-cos(q*TAU))/width
   return s.pressure
 }
 
@@ -150,7 +154,7 @@ function roll(s,t,axis,clearance,va,stow,up){
   const descent=s.instinct&&s.timedCraft&&s.elapsed<s.clearTo&&s.boatLine?s.groundLine-s.p.y-.327*min(0,s.vy):-1
   const crossing=descent>-.6?smooth(-.6,.083,descent)*smooth(.64,.34,s.boatETA):0
   const want=(min(maxBank,1.35-1.016*s.reflex,1.35-.625*crossing)*s.turn+.021*s.shear+.092*s.brush*s.brushSide)*(1-.93*s.perch)
-  const frequency=s.instinct?19.2-1.54*stow+11.4*s.focusTurn:12.6-.97*stow
+  const frequency=s.realistic?10.7+11.4*(s.focusTurn||0):s.instinct?19.2-1.54*stow+11.4*s.focusTurn:12.6-.97*stow
   // A bounded rolling moment with damping, including inertia on a
   // reversal. Keep some differential incidence even at full lock.
   const limit=s.instinct?82+112*s.focusTurn:46
@@ -160,6 +164,9 @@ function roll(s,t,axis,clearance,va,stow,up){
   if(s.instinct){
     const engage=.68+.32*smooth(.06,.236,s.steering)
     s.rudder=(.224*turn+.658*s.turn)*engage+.127*sin(s.bank)
+    // Let the bank lead the heading. Retain some tail authority to
+    // check a turn before the wings have rolled all the way to level.
+    if(s.realistic)s.rudder=.25*s.rudder+.75*sin(s.bank)
   }
   s.incidence=decay(s.incidence,clamp(accel*.015+s.bankRate*.164+.097*s.bank,-1,1),18,t)
 }
@@ -178,12 +185,18 @@ function trim(s,t,v,gamma,y,clearance,stick,dive,flapping,controls){
   if(s.instinct&&flapping&&!s.rowing&&stick&&abs(stick)<.27){
     command=natural+(command-natural)*smooth(0,.27,abs(stick))
   }
-  const upward=command+(max(command,.756)-command)*max(0,stick)*climb
+  const rise=s.realistic?.59:.756
+  const upward=command+(max(command,rise)-command)*max(0,stick)*climb
   let target=dive===1?-1.29:upward+(.905+upward)*min(0,stick)
   if(dive>0&&dive<1)target+=(-1.29-target)*dive
   // A high angle of attack is expensive. Below flying speed, relax
   // back pressure and trade height to reattach the flow.
-  if(!flapping)target=min(target,.81-1.51*smooth(12.2,8.27,v))
+  if(!flapping){
+    // Let the nose fall through the horizon as usable airspeed runs
+    // out. The same lift solver recovers the glide as speed returns.
+    const limit=s.realistic?.59-1.09*smooth(17,10,v):.81-1.51*smooth(12.2,8.27,v)
+    target=min(target,limit)
+  }
   target=min(target,.95-1.07*smooth(232,260,y))
   const c=cos(s.bank)
   const reach=max(0,(s.instinct?min(clearance,y-s.flareFloor):clearance)-.239)
@@ -248,7 +261,10 @@ function trim(s,t,v,gamma,y,clearance,stick,dive,flapping,controls){
   s.wingArea=fraction*bird.area
   const q=Q*v*v*fraction
   const gap=target-gamma
-  const rate=s.instinct?(gap>0?6.2+2.48*flare:5.27):gap>0?3.29+2.73*flare:3.17
+  // A change in pitch takes time, especially over the top of an arc.
+  // Keep the normal fast pull-out when the ground is coming up.
+  const free=s.realistic&&!(s.pop||s.waterDrive||s.entryPitch||s.target)&&!(gap>0&&gamma<0&&flare>.01)
+  const rate=free?2.45:s.instinct?(gap>0?6.2+2.48*flare:5.27):gap>0?3.29+2.73*flare:3.17
   // With partial bank compensation a hard turn costs both speed and
   // altitude. Opposing gravity is harder as the wings approach vertical.
   const compensation=c+(s.instinct?.031:.115)*(1-c)*(1-.74*s.brake)

@@ -38,6 +38,10 @@
     </div>
     <canvas id="compass" width="820" height="108"></canvas>
     <nav>
+      <div id="handling" role="group" aria-label="Flight mode" title="Switch flight mode (M)">
+        <button type="button" data-flight="arcade" aria-pressed="true">Arcade</button>
+        <button type="button" data-flight="realistic" aria-pressed="false">Realistic</button>
+      </div>
       <button id="repeatFlight" hidden aria-label="Retry this approach">↻</button>
       <button id="expand" title="Fullscreen (L)" aria-label="Fullscreen"><svg><use href="#full"/></svg></button>
       <button id="pause" title="Pause and flight guide (Esc)" aria-label="Pause and flight guide"><svg><use href="#bars"/></svg></button>
@@ -68,11 +72,11 @@
     </div>
     <div id="hints" class="desktop">
       <div><kbd>A</kbd><kbd>D</kbd> Steer</div><div><kbd>S</kbd><kbd>W</kbd> Climb / Dive</div>
-      <div><kbd>Shift</kbd> Skim</div><div><kbd>E</kbd> Tuck / Grip</div><button id="openGuide"><kbd>Tab</kbd> Flight guide</button>
+      <div><kbd>Shift</kbd> Skim</div><div class="arcadeHint"><kbd>E</kbd> Tuck / Grip</div><div class="realHint"><kbd>Space</kbd> Flap</div><button id="openGuide"><kbd>Tab</kbd> Flight guide</button>
     </div>
     <div id="touchHint" class="touch">Drag down to climb &nbsp; · &nbsp; <button id="touchGuide">Flight guide ›</button></div>
   </section>
-  <div id="flightHelp" class="desktop"><kbd>Space</kbd> Vault or flap <kbd>Shift</kbd> Skim <kbd>F</kbd> Plunge <kbd>E</kbd> Tuck <kbd>Z</kbd> Focus <kbd>Esc</kbd> Guide</div>
+  <div id="flightHelp" class="desktop"><span class="arcadeHint"><kbd>Space</kbd> Vault or flap <kbd>Shift</kbd> Skim <kbd>F</kbd> Plunge <kbd>E</kbd> Tuck <kbd>Z</kbd> Focus <kbd>Esc</kbd> Guide</span><span class="realHint"><kbd>W</kbd> Dive for speed <kbd>S</kbd> Pull up <kbd>Space</kbd> Flap to climb <kbd>Esc</kbd> Guide</span></div>
   <section id="lesson" hidden>
     <div class="lessonTitle"><span id="lessonName"></span><i><b id="lessonBar"></b></i><span id="lessonCount"></span></div>
     <div class="lessonHelp"><span id="lessonKeys"></span><span id="lessonNote"></span></div>
@@ -199,6 +203,8 @@
         </div>
       </div>
       <div class="movesHelp">
+        <h3>Realistic flight</h3>
+        <p>Dive to build speed, then pull back to trade it for height. As you slow down, the nose dips. Tap Flap for a wingbeat or hold it to keep climbing. Switch modes here or press <kbd>M</kbd> in flight.</p>
         <h3>Link your moves</h3>
         <p><b>Through the house</b> Find a pair of turquoise lines on the map. Line up the light in the far window, hold Tuck and fly through. Tap Flap at the far sill to burst into the street.</p>
         <p><b>Talon slide</b> Hold Tuck along a wall or roof. Steer up or down, tap Brake while gripping to reverse, or tap Flap to kick off. Head on, turn either way or climb straight over.</p>

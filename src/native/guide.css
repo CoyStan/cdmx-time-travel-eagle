@@ -215,3 +215,34 @@ html:not(.on-pad) .padOnly,html.on-pad .keyHelp{display:none!important}
 .on-pad #replayView::before{content:"X  ·  ";color:#c1e5db}
 .on-pad #flightControls .padOnly .bindings{display:grid}
 .on-pad #quality::before{content:"Y  ·  "}
+
+/* Keep one mode selector on the title screen and in the flight guide. */
+#handling{
+  display:flex;align-items:center;gap:2px;padding:3px;
+  border:1px solid #ffe2ad77;border-radius:24px;background:#0a2226ce;
+  box-shadow:0 2px 9px #00131824;backdrop-filter:blur(8px)
+}
+#handling button{
+  height:32px;width:auto;border:none;border-radius:18px;padding:0 15px;
+  color:#fff7e5;background:none;font-size:12px;font-weight:760;letter-spacing:.02em;
+  backdrop-filter:none
+}
+#handling button:hover{background:#ffde9c21}
+#handling button[aria-pressed=true]{background:var(--gold);color:#30250f}
+#guideHeader #handling{margin-left:auto;margin-right:50px}
+.flying nav #handling,html:not(.realistic) .realHint,.realistic .arcadeHint{display:none}
+@media(max-width:990px),(max-height:540px){
+  #handling button{font-size:11px;padding:0 10px;height:26px}
+}
+@media(max-width:540px){
+  .ready #compass{display:none}
+  nav #handling{position:absolute;top:44px;left:50%;transform:translateX(-50%)}
+  #guideHeader{gap:4px}
+  #guideHeader #handling{margin-right:34px}
+  #guideHeader #handling button{padding:0 7px}
+  #guideHeader h2{font-size:16px}
+}
+@media(max-width:360px){
+  #guideHeader h2{font-size:13px;letter-spacing:0}
+  #guideHeader #handling button{padding:0 5px;font-size:10px}
+}
