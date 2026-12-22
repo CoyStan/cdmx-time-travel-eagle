@@ -12,7 +12,7 @@ await Promise.all([decoder.ready,encoder.ready])
 const catalog=JSON.parse(fs.readFileSync(src+'models/index.json'))
 const rnd=random(15192026),pick=a=>a[Math.floor(a.length*rnd())]
 const heroes=[],excluded=new Set(),boxes=[],tiles=new Map(),stats={heights:{},roads:0,parks:0,trees:0,jacarandas:0}
-const vertices=Buffer.alloc(120000000)
+const stride=16,vertices=Buffer.alloc(7_000_000*stride)
 let nv=0,group
 function batch(key,x,z,r=150){
   if(!tiles.has(key))tiles.set(key,{x,z,r,indices:[]})
@@ -23,7 +23,7 @@ function tile(x,z){
   batch(i+','+j,144*i+72,144*j+72)
 }
 function vert(x,y,z,c,type=0){
-  const k=nv*12
+  const k=nv*stride
   vertices.writeInt16LE(Math.round(x*10),k)
   vertices.writeInt16LE(Math.round(y*128),k+2)
   vertices.writeInt16LE(Math.round(z*10),k+4)
@@ -37,47 +37,79 @@ function decode(file){
   const data=fs.readFileSync(src+'models/'+file)
   const end=20+data.readUInt32LE(12),g=JSON.parse(data.subarray(20,end))
   const prim=g.meshes[0].primitives[0]
-  return [prim.attributes.POSITION,prim.attributes.COLOR_0,prim.indices].map(i=>{
+  function read(i){
     const a=g.accessors[i],v=g.bufferViews[a.bufferView],m=v.extensions.EXT_meshopt_compression
     const bytes=new Uint8Array(v.byteLength)
     decoder.decodeGltfBuffer(bytes,m.count,m.byteStride,data.subarray(end+8+m.byteOffset,end+8+m.byteOffset+m.byteLength),m.mode,m.filter)
-    const Type={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType]
-    const raw=new Type(bytes.buffer),stride=m.byteStride/Type.BYTES_PER_ELEMENT
-    const size=i===prim.attributes.COLOR_0?4:i===prim.indices?1:3
-    const out=size===4?new Uint8Array(4*a.count):new Type(size*a.count)
+    const Type={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType]
+    const raw=new Type(bytes.buffer),step=m.byteStride/Type.BYTES_PER_ELEMENT
+    const size={SCALAR:1,VEC3:3,VEC4:4}[a.type],offset=(a.byteOffset||0)/Type.BYTES_PER_ELEMENT
+    const out=new (i===prim.indices?Uint32Array:Float32Array)(size*a.count)
+    const limit=a.normalized?({5120:127,5121:255,5122:32767,5123:65535})[a.componentType]:1
     for(let j=0;j<a.count;j++)for(let k=0;k<size;k++){
-      const value=raw[j*stride+k+(a.byteOffset||0)/Type.BYTES_PER_ELEMENT]
-      out[j*size+k]=size===4&&Type===Float32Array?Math.round(Math.min(1,value)*255):value
+      const value=raw[j*step+k+offset]
+      out[j*size+k]=a.normalized?Math.max(-1,value/limit):value
     }
     return out
-  })
+  }
+  const a=prim.attributes
+  return {pos:read(a.POSITION),col:read(a.COLOR_0),norm:read(a.NORMAL),panel:read(a._PANEL),
+    idx:read(prim.indices),material:g.materials?.[prim.material??0]??null}
 }
+// Original glTF local axes and ranges keep narrow features even on rotated facades.
+// The signed vertex attribute maps [-32768,32767] onto each axis independently.
+function oct(x,y,z){
+  const s=Math.abs(x)+Math.abs(y)+Math.abs(z)||1
+  x/=s;y/=s
+  if(z<0)[x,y]=[(1-Math.abs(y))*Math.sign(x||1),(1-Math.abs(x))*Math.sign(y||1)]
+  return [Math.round(127*x),Math.round(127*y)]
+}
+const byte=v=>Math.round(Math.min(1,Math.max(0,v))*255)
 for(const id of ids){
   const m=catalog.find(a=>a.id===id)
-  const [x,z]=project(...m.anchor),[pos,col,idx]=decode(m.lod0.file)
+  const [x,z]=project(...m.anchor),{pos,col,norm,panel,idx,material}=decode(m.lod0.file)
   batch(id,x,z,75)
-  const start=nv
+  const start=nv,lo=[Infinity,Infinity,Infinity],hi=lo.map(v=>-v)
+  for(let i=0;i<pos.length;i++){
+    const a=i%3
+    lo[a]=Math.min(lo[a],pos[i]);hi[a]=Math.max(hi[a],pos[i])
+  }
+  const extent=hi.map((v,i)=>v-lo[i])
+  if(Math.max(...extent)/65535>.0046)throw Error('Landmark needs splitting: '+id)
+  const [ex,ez]=offset(1,0,m.heading_deg),[sx,sz]=offset(0,1,m.heading_deg)
+  const colorSize=col.length/panel.length
   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity,h=0
-  for(let j=0,i=0;j<pos.length;j+=3,i+=4){
-    const [u,v]=offset(pos[j],pos[j+2],m.heading_deg)
+  for(let j=0,i=0;j<pos.length;j+=3,i++){
+    const u=pos[j]*ex+pos[j+2]*sx,v=pos[j]*ez+pos[j+2]*sz
     const y=pos[j+1]*scale+base
     l=Math.min(l,x+u);r=Math.max(r,x+u);t=Math.min(t,z+v);b=Math.max(b,z+v);h=Math.max(h,y)
-    vert(x+u,y,z+v,col[i]*65536+col[i+1]*256+col[i+2],id.startsWith('torre_')?4:3)
+    const k=nv++*stride
+    for(let a=0;a<3;a++){
+      vertices.writeInt16LE(Math.round(65535*(pos[j+a]-lo[a])/(extent[a]||1))-32768,k+2*a)
+      vertices[k+8+a]=byte(col[colorSize*i+a])
+    }
+    vertices.writeInt16LE(-heroes.length-1,k+6)
+    vertices[k+11]=colorSize===4?byte(col[colorSize*i+3]):255
+    const [nx,ny]=oct(norm[j],norm[j+1],norm[j+2])
+    vertices.writeInt8(nx,k+12);vertices.writeInt8(ny,k+13)
+    if(!Number.isInteger(panel[i]))throw Error('Unexpected panel code in '+id)
+    vertices.writeInt16LE(panel[i],k+14)
   }
   for(const i of idx)group.indices.push(i+start)
   for(const i of m.ids)excluded.add(i)
   bounds(l,t,r,b,h)
-  heroes.push({id,name:m.name,x,z,h,metres:m.height_m,box:[l,t,r,b],triangles:idx.length/3})
+  heroes.push({id,name:m.name,x,z,h,metres:m.height_m,box:[l,t,r,b],triangles:idx.length/3,
+    lo,extent,axes:[ex,ez,sx,sz],material,vertices:nv-start})
 }
 console.log('landmarks',nv)
 const inside=(x,z)=>x>-690&&x<985&&z>-485&&z<2130||x>-1550&&x<=-690&&Math.abs(z+310)<310
 const lines=file=>createInterface({input:fs.createReadStream(root+'/raw/'+file+'.jsonl'),crlfDelay:Infinity})
 const palette=[0xd5bc99,0xc88969,0xdea575,0xe3ccac,0xe2d7c7,0xbbb8ab,0xc2c1b2,0xd1b099,0xb15b47,0xcfbaa6,0xe5d4c2,0xd09981,0xb2bbad]
-function shape(ring,h,c,wall){
+function shape(ring,h,c,wall,kind=0){
   const xy=ring.slice(0,-1).flatMap(p=>project(...p)),n=xy.length/2
   if(n<3||xy.some(a=>Math.abs(a)>3100))return
   const tri=earcut(xy),start=nv
-  for(let j=0;j<n;j++)vert(xy[2*j],h,xy[2*j+1],c,wall?1:0)
+  for(let j=0;j<n;j++)vert(xy[2*j],h,xy[2*j+1],c,wall?1:kind)
   for(const i of tri)group.indices.push(start+i)
   if(!wall)return
   for(let j=0;j<n;j++){
@@ -122,7 +154,7 @@ for await(const line of lines('base')){
       const dx=width*(v-z)/len,dz=width*(x-u)/len
       tile(x,z)
       function stripe(w,y,c){
-        const at=(a,b,s)=>vert(a+s*w*dx,y,b+s*w*dz,c)
+        const at=(a,b,s)=>vert(a+s*w*dx,y,b+s*w*dz,c,w===1?8:9)
         quad(at(x,z,-1),at(x,z,1),at(u,v,1),at(u,v,-1))
       }
       stripe(1,1.166,0x565659)
@@ -132,7 +164,7 @@ for await(const line of lines('base')){
   }else if(['green','water'].includes(layer)&&f.geometry.type==='Polygon'){
     const ring=f.geometry.coordinates[0],[x,z]=project(...ring[0])
     if(!inside(x,z))continue
-    tile(x,z);shape(ring,layer==='water'?1.14:1.1,layer==='water'?0x518687:0x859457,false)
+    tile(x,z);shape(ring,layer==='water'?1.14:1.1,layer==='water'?0x518687:0x859457,false,layer==='water'?10:11)
     stats.parks++
   }
 }
@@ -149,13 +181,13 @@ for(let k=0;k<trees.length;k+=12){
   const c=pick(purple?[0x9964c8,0xb582d8,0x8d69d1]:[0x566b32,0x758738,0x375f3d,0x406737])
   const top=vert(x,h+.92*size,z,c,2),low=vert(x,h-1.48*size,z,c,2)
   for(let j=0;j<6;j++){
-    const a=j*Math.PI/3+size,r=size*(.84+rnd()*.32)
+    const a=j*Math.PI/3+size,r=size*(.95+rnd()*.48)
     const i=vert(x+r*Math.cos(a),h-size*(.48+.35*rnd()),z+r*Math.sin(a),c,2)
     vert(x+r*.79*Math.cos(a+.4),h+size*(.23+.42*rnd()),z+r*.79*Math.sin(a+.4),c,2)
     const next=low+1+2*((j+1)%6)
     group.indices.push(i+1,next+1,top,next,i,low,i,next,i+1,i+1,next,next+1)
   }
-  const i=vert(x-.16,1,z,0x553f32),j=vert(x+.16,1,z+.12,0x553f32)
+  const i=vert(x-.16,1,z,0x553f32,12),j=vert(x+.16,1,z+.12,0x553f32,12)
   group.indices.push(i,j,top)
 }
 const batches=[],ni=[...tiles.values()].reduce((a,b)=>a+b.indices.length,0)
@@ -165,8 +197,8 @@ for(const {x,z,r,indices:list} of tiles.values()){
   batches.push([x,z,r,cursor,list.length])
   indices.set(list,cursor);cursor+=list.length
 }
-const parts=[encoder.encodeVertexBuffer(vertices.subarray(0,nv*12),nv,12),encoder.encodeIndexBuffer(new Uint8Array(indices.buffer),ni,4),new Uint8Array(new Int16Array(boxes).buffer)]
+const parts=[encoder.encodeVertexBuffer(vertices.subarray(0,nv*stride),nv,stride),encoder.encodeIndexBuffer(new Uint8Array(indices.buffer),ni,4),new Uint8Array(new Int16Array(boxes).buffer)]
 const bytes=parts.map(p=>p.byteLength)
 fs.writeFileSync(dst+'city.bin.gz',gzipSync(Buffer.concat(parts),{level:6}))
-fs.writeFileSync(dst+'city.json',JSON.stringify({nv,ni,bytes,stats,heroes,batches}))
+fs.writeFileSync(dst+'city.json',JSON.stringify({stride,nv,ni,bytes,stats,heroes,batches}))
 console.log({nv,ni,bytes,stats,batches:batches.length})

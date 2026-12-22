@@ -118,11 +118,11 @@ fn shade(v:VS,g:Differentials)->vec3f{
     rough=mix(rough,.251,wet);
   }
   let sun=simpleSun(v.p,n,bird);
-  let access=skyAccess(v.p,n);
+  let access=select(skyAccess(v.p,n),vec3f(1.,.13,.06),f.rift.x>.5);
   var sky=mix(vec3f(.175,.119,.083),vec3f(.307,.408,.541),m.y*.5+.5)*access.x+
           vec3f(1.,.698,.402)*(access.y*(.77-.38*m.y)+access.z*.16);
   let region=f.lightField.x*(1.-smoothstep(24.,34.,v.p.y))*(1.-smoothstep(661.,718.,max(abs(v.p.x),abs(v.p.z))));
-  if(region>.001){
+  if(region>.001&&f.rift.x<.5){
     let offset=n*select(1.24,.347,bird||mode==11u||mode==3u||mode==10u)*f.lightField.w+vec3f(0.,.173,0.);
     sky=mix(sky,volumeSample(cityLight,((v.p+offset).xzy-IslandStart)/IslandSpan,m),region);
   }

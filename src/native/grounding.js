@@ -34,9 +34,9 @@ export async function footlights(gpu,globals,frame,cast,scene){
         {view:image.color.createView(),loadOp:'load',storeOp:'store'}],...timers.mark('Footing')})
       pass.setPipeline(shoes)
       pass.setBindGroup(0,header);pass.setBindGroup(1,setup)
-      pass.draw(6,scene.company.count)
+      if(scene.company.count)pass.draw(6,scene.company.count)
       pass.setPipeline(vessels);submit(eye,pass)
-      if(eye.y>.9&&eye.y<17.){
+      if(countMarks&&eye.y>.9&&eye.y<17.){
         pass.setPipeline(prints);pass.draw(6,countMarks,0,first)
       }
       pass.end()

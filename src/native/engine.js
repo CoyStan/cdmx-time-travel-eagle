@@ -541,7 +541,8 @@ async function buildRenderer(gpu,sceneReady){
     fieldGI.release()
     info.lightBuild={batches,ms:performance.now()-start}
   }
-  await illuminate()
+  await Promise.all([illuminate(),scene.modern?.setup(globals,shadows,shadowSampler,sunClip,sun,frame.slice(304,307))])
+  const shadowCenter=vec3.create()
   function render(time,dt,state){
     const c=camera.position,p=state.p,modern=state.modern
     const swapped=!!frame[312]!==!!modern
@@ -585,10 +586,15 @@ async function buildRenderer(gpu,sceneReady){
     const moves=first||swapped||Math.hypot(c.x-center[0],c.z-center[2])>24||abs(c.y-center[1])>30
     if(moves){
       center[0]=c.x;center[1]=c.y;center[2]=c.z
-      lights[1]=sunClip([c.x,Math.max(16,c.y*.19),c.z],113,500,3072)
+      lights[1]=sunClip([c.x,Math.max(16,c.y*.19),c.z],modern?146:113,500,3072)
     }
     const ahead=camera.getWorldDirection()
-    lights[2]=sunClip([c.x+ahead.x*10,Math.max(6,c.y+ahead.y*10),c.z+ahead.z*10],24,160,2048)
+    const localMoves=first||swapped||Math.hypot(c.x-shadowCenter[0],c.y-shadowCenter[1],c.z-shadowCenter[2])>7
+    if(modern&&localMoves){
+      vec3.set(shadowCenter,c.x,c.y,c.z)
+      lights[2]=sunClip([c.x+ahead.x*13,c.y,c.z+ahead.z*13],38,480,2048)
+    }
+    if(!modern)lights[2]=sunClip([c.x+ahead.x*10,Math.max(6,c.y+ahead.y*10),c.z+ahead.z*10],24,160,2048)
     // Once submerged, use the same 3 mm shadow atlas for the refracted
     // beam and the bird's caustic shadow in the water column.
     let key=sun
@@ -659,7 +665,10 @@ async function buildRenderer(gpu,sceneReady){
     draws.update(eagle)
     const cmd=device.createCommandEncoder({label:'Flight '+seq})
     draws.quills.simulate(cmd,time,dt,state,controls.billow,history<=1,timers)
-    if(!modern){
+    if(modern){
+      if(moves)scene.modern.shadow(cmd,2,shadows[1].depth,lights[1])
+      if(localMoves)scene.modern.shadow(cmd,3,shadows[2].depth,lights[2])
+    }else{
       gravity.step(cmd,c,time,controls.wakes,timers,state.replay?.boats)
       surface.update(c,controls.wakes,controls.fetch)
       lakeField.prepare(cmd,time,timers.mark('Wind').timestampWrites)
@@ -698,8 +707,19 @@ async function buildRenderer(gpu,sceneReady){
     let worldPass=stages?stages.eye.begin(cmd,timers.mark('Coverage')):cmd.beginRenderPass({label:'Main camera',colorAttachments:frameAttachments,
       depthStencilAttachment:clearDepth(image.depth,0),...timers.mark('Scene')})
     eye.draw(worldPass,modern)
+    if(stages){
+      worldPass.end()
+      worldPass=stages.eye.shade(cmd,eye,solveGroup,frameAttachments,timers.mark('Scene'),gradeMain,waterLight)
+      // Split lighting reads depth as a texture. Finish that pass before
+      // attaching the same depth buffer for writing the modern geometry.
+      if(modern){
+        worldPass.end()
+        worldPass=cmd.beginRenderPass({label:'Mexico City',colorAttachments:frameAttachments.map(a=>({...a,loadOp:'load'})),
+          depthStencilAttachment:{view:image.depth.createView(),depthLoadOp:'load',depthStoreOp:'store'}})
+      }
+    }
+    if(modern)scene.modern.draw(worldPass,eye.header,camera)
     worldPass.end()
-    if(stages)stages.eye.shade(cmd,eye,solveGroup,frameAttachments,timers.mark('Scene'),gradeMain,waterLight).end()
     if(!modern){
       if(controls.visibility>1&&c.y>=.24)wet.generate(cmd,eye.header)
       // A submerged mirror sees the near hulls, paddle blades and bird
@@ -745,7 +765,7 @@ async function buildRenderer(gpu,sceneReady){
         worldPass.setPipeline(flotsam);worldPass.draw(6,35*35*14)
       }
     }
-    scene.modern?.draw(worldPass,camera,carryHistory?previous:camera.matrix,time,state)
+    scene.modern?.portals(worldPass,eye.header)
     worldPass.setPipeline(skybox);worldPass.setBindGroup(0,eye.header);worldPass.draw(3)
     worldPass.end()
     if(!modern&&controls.grounding)grounding.draw(cmd,eye.header,image,timers,c)

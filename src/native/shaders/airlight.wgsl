@@ -18,6 +18,7 @@ fn transmission(p:vec3f)->f32{
   if(all(abs(mid.xy)<vec2f(.994))&&mid.z>0.&&mid.z<1.){
     return textureSampleCompareLevel(streetLight,sunTap,ndcToUv(mid.xy),mid.z);
   }
+  if(f.rift.x>.5){return 1.;}
   let far=(f.shadow[0]*b).xyz;
   if(any(abs(far.xy)>vec2f(.999))){return 1.;}
   return textureSampleCompareLevel(worldLight,sunTap,ndcToUv(far.xy),far.z);
