@@ -13,3 +13,7 @@ Tenochtitlan.html
 capture/render/
 capture/proof/
 capture/frames/
+
+.local/
+qa/
+qa_v2/
