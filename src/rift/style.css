@@ -1,0 +1,62 @@
+:root{--jade:#85f2db;--ink:#071d20de}
+#sparks{position:fixed;top:59%;left:50%;pointer-events:none}
+#sparks i{position:absolute;width:4px;height:9px;clip-path:polygon(50% 0,100% 70%,35% 100%,0 60%);opacity:0}
+.ready #hud{background:linear-gradient(#041718b8,transparent 30%,transparent 58%,#03191ada)}
+.ready #identity h1{font-size:clamp(17px,2.2vw,40px);letter-spacing:.065em}
+.ready #identity h1 span,.ready .era{color:var(--gold)}
+.ready .era{letter-spacing:.52em;font-size:13px}
+.ready #identity svg{width:clamp(50px,6vw,94px)}
+.ready #launch{bottom:9.6%;display:flex;flex-direction:column;align-items:center;gap:17px}
+#previewEra,#eraSwitch{display:flex;align-items:center;border-radius:40px;border:1px solid #ffdf9c91;background:var(--ink);color:var(--gold);letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:800;box-shadow:0 4px 22px #00141138}
+#previewEra{padding:10px 20px;white-space:pre}
+#previewEra:hover,#eraSwitch:hover{background:#184342}
+#launch #windows,#flightHelp,#compass,#mapButton,.ready :is(#epoch,#portalCount,#riftHelp),.flying :is(#identity,#byline),#audio:not(.off) .slash,#audio.off .waves{display:none!important}
+#byline{position:absolute;bottom:2.6%;width:100%;text-align:center;font-size:11px;letter-spacing:.12em;color:#ffeaca}
+#byline a{color:inherit;pointer-events:auto;text-underline-offset:3px}
+#hints{margin-top:5px}
+.flying #hud{background:linear-gradient(#05141878,transparent 16%,transparent 84%,#06191dcc)}
+body.touring #hud:not(.hidden){opacity:1}
+body.touring #hud:not(.hidden) button{pointer-events:auto}
+#epoch,#portalCount{position:absolute;top:clamp(22px,3.8vh,42px)}
+#epoch{left:50%;transform:translateX(-50%);text-align:center}
+#eraSwitch{padding:9px 17px;gap:13px;margin:auto;white-space:nowrap}
+#eraSwitch b{font-size:19px;line-height:1}
+.future :is(#eraSwitch,#previewEra){color:var(--jade);border-color:#99ffec88}
+#landmark{margin-top:9px;font:600 16px var(--title);text-shadow:0 1px 4px black,0 0 12px #000;white-space:nowrap}
+#portalCount{left:var(--inset);display:grid;grid-template-columns:auto auto;align-items:center;gap:0 10px;text-shadow:0 2px 6px #000}
+#portalCount span,#waypoint{font-size:11px;text-transform:uppercase;letter-spacing:.16em;font-weight:800}
+#discovered{font:600 20px var(--title);color:var(--gold)}
+#waypoint{grid-column:1/-1}
+#riftHelp{position:absolute;bottom:3.8%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;word-spacing:2px}
+#riftHelp kbd{color:var(--gold);background:var(--ink)}
+#telemetry{transform:scale(.8);transform-origin:bottom right}
+#hud:not(.learning) #line{top:18%}
+#hud.hidden *{pointer-events:none!important}
+@media(max-width:1100px){#riftHelp{left:var(--inset);transform:none;font-size:11px}}
+@media(max-width:850px),(max-height:520px){
+  #riftHelp,#hints,#expand,#portalCount span{display:none!important}
+  .ready header{align-items:start}
+  .ready #identity{gap:7px}
+  .ready #identity svg{width:38px}
+  .ready #identity h1{font-size:clamp(12px,3.3vw,20px);letter-spacing:.02em}
+  .ready .era{font-size:10px}
+  .ready #launchActions{display:flex;flex-direction:column;gap:14px}
+  #launch #fly,#launch #tour{width:min(310px,84vw);margin:0}
+  #eraSwitch{font-size:9px;gap:5px;letter-spacing:.06em;padding:8px 10px}
+  #landmark{font-size:12px;max-width:64vw;white-space:normal}
+  #waypoint{font-size:9px;letter-spacing:.03em}
+  #discovered{font-size:15px}
+  nav{gap:4px}
+  nav button{width:30px;height:30px;font-size:16px}
+  .ready nav #handling{top:58px}
+  #byline{font-size:9px}
+}
+@media(max-height:510px){.ready #launchActions{flex-direction:row}.ready #launch{bottom:12%}.ready #previewEra{padding:5px 12px}}
+.flying header{justify-content:flex-end}
+.flying #portalCount{padding:8px 13px 11px;border-radius:13px;background:var(--ink);border:1px solid #ffdf9c48}
+.flying #notice{top:19%;width:min(86vw,740px)}
+.flying #notice div{font-size:clamp(13px,1.5vw,22px);text-shadow:0 1px 5px #000,0 2px 15px #071916}
+@media(max-width:850px){
+  .flying #portalCount{padding:6px 8px;gap:2px}
+  .flying #notice{top:22%}
+}

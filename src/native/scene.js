@@ -250,7 +250,8 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
       pass.setPipeline(compute);pass.setBindGroup(0,cull)
       pass.dispatchWorkgroups(Math.max(1,Math.ceil((scene.total-head+fixed)/128)));pass.end()
     }
-    function draw(pass,solid,cutout,divide=false,peel=null,full=false){
+    const shared=bins.filter(m=>m.behavior===role.bird||pack.reliefNames.includes(m.name))
+    function draw(pass,solid,cutout,divide=false,peel=null,full=false,modern=false){
       let current=-1
       function issue(model,id){
         if(current!==model.vertexPage){
@@ -263,7 +264,7 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
       pass.setBindGroup(1,subset)
       if(solid){
         pass.setPipeline(solid)
-        for(const m of bins){
+        for(const m of (modern?shared:bins)){
           if(!m.cutout)issue(m,m.id)
           else if(divide&&m.separate)issue(m,m.separate)
         }
@@ -272,14 +273,14 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
         if(peel){
           for(const pipeline of peel){
             pass.setPipeline(pipeline)
-            for(const m of bins)if(m.cutout&&split(m))maskedDraw(m)
+            for(const m of (modern?shared:bins))if(m.cutout&&split(m))maskedDraw(m)
           }
         }
         if(!peel||!full){
           pass.setPipeline(cutout)
-          for(const m of bins)if(m.cutout&&!split(m))maskedDraw(m)
+          for(const m of (modern?shared:bins))if(m.cutout&&!split(m))maskedDraw(m)
         }
-      }else for(const m of bins)issue(m,m.id)
+      }else for(const m of (modern?shared:bins))issue(m,m.id)
     }
     return {classify,crop,draw,draws,subset,bins,blockers:blockers.pyramid}
   }

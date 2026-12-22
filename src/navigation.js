@@ -235,7 +235,7 @@ export function navigation(scene,pilot,audio,city,{departures=starts,restart,tri
         if(hypot(x-p.x,z-p.z)>r||found.has(name)||until>=time)continue
         found.add(name);toast(name,'Discovered  ·  '+found.size+' / '+names.length);audio?.chime('discover')
       }
-      if(hypot(p.x,p.z)>845&&notified!=='return'){
+      if(!state.instinct&&hypot(p.x,p.z)>845&&notified!=='return'){
         toast('Returning to the island','Lake Texcoco');notified='return'
       }else if(hypot(p.x,p.z)<820)notified=''
     }

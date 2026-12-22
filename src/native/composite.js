@@ -75,7 +75,7 @@ export async function cinema(gpu,globals,frameCode,pipeline,timers,sceneReady){
     // Air varies over wider angles than a contour or a surface.
     // Keep all 112 depths and four shadow tests per interval. At High
     // one integrated column covers six output pixels on each axis.
-    const tile=quality===1?48:40
+    const tile=quality===0?88:quality===1?48:40
     const width=Math.min(432,Math.ceil(w/tile)*8),height=Math.min(264,Math.ceil(h/tile)*8)
     const medium=image.medium=device.createTexture({label:'Eye-ray integrals',dimension:'3d',format:'rgba16float',
       size:[width,height,112],usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC})

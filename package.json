@@ -1,7 +1,7 @@
 {
   "name": "tenochtitlan",
   "version": "1.0.0",
-  "description": "A playable eagle flight over a living, imagined Tenochtitlan in 1519.",
+  "description": "A Golden Eagle flight between Tenochtitlan in 1519 and Mexico City in 2026.",
   "scripts": {
     "test": "node --test test/*.test.js",
     "dev": "vite --host 127.0.0.1",

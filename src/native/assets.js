@@ -58,7 +58,7 @@ function locationOf(name){
   if(typeof tag==='string')return tag
   return tag.textContent
 }
-async function data(name){
+export async function data(name){
   const pending=readAhead?.(name)
   if(pending)return pending
   const path=locationOf(name)
@@ -84,7 +84,7 @@ async function load(name){
   const type=name.endsWith('.webp')?'image/webp':name.endsWith('.png')?'image/png':'image/jpeg'
   return createImageBitmap(new Blob([bytes],{type}))
 }
-async function expand(path,report){
+export async function expand(path,report){
   const raw=await data(path)
   if(raw[0]!==31||raw[1]!==139)return raw.buffer
   // All packs are single gzip members. Reading the ISIZE trailer first
@@ -257,7 +257,8 @@ export async function textures(gpu,pack,progress=()=>{}){
   const colors=Math.max(44,41+traits.length,27+scans.length,...Object.keys(pack.textures).map(i=>+i+1))
   const details=pack.details||{}
   const layers=Math.max(37,24+traits.length,10+scans.length,...Object.keys(details).map(i=>+i+1))
-  const material=tex('Pigments',1536,1536,srgb,0,colors+2,11)
+  const size=/^(high|ultra)$/.test(new URLSearchParams(globalThis.location?.search).get('quality'))?1536:1024
+  const material=tex('Pigments',size,size,srgb,0,colors+2,11)
   // Terrain occupies four padded angular sectors and one stand of
   // trees. Place them under the last four shared material layers so
   // the existing indices and atlas filtering do not change.

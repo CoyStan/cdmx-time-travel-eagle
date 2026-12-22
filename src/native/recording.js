@@ -26,6 +26,7 @@ const place=(p,v,i)=>{p.x=v[i];p.y=v[i+1];p.z=v[i+2]}
 
 function record(row,s,time,eagle,camera,life){
   row.time=time
+  row.modern=s.modern;row.sunset=s.sunset;row.pulse=s.pulse
   row.caneScreens=s.caneScreens
   row.raceTime=s.raceTime??s.elapsed
   row.shoals=s.shoals
@@ -135,6 +136,8 @@ function approach(row,life){
 }
 
 function setPose(a,b,k,s,eagle,camera,v){
+  const era=k<.5?a:b
+  s.modern=era.modern;s.sunset=era.sunset;s.pulse=era.pulse
   for(const key of air)s[key]=mix(a[key],b[key],k)
   // Bursts in the next sample have their own subframe start times.
   s.shoals=b.shoals

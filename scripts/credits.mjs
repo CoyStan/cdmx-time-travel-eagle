@@ -9,7 +9,7 @@ const file = root+'index.html'
 const index=await flightAssets(root)
 const html = readFileSync(file,'utf8').replace('</head>',
   '<script id="flight-assets" type="application/json">'+JSON.stringify(index)+'</script>\n</head>')
-const caption = 'An imagined flight over the Mexica capital in 1519'
+const caption = 'Tenochtitlan 1519 ⇄ Ciudad de México 2026'
 if (!html.includes(caption)) throw new Error('Missing guide footer')
 writeFileSync(file,html.replace(caption,caption+' · <a href="./CREDITS.txt" target="_blank" rel="noopener" style="color:inherit">Credits</a>'))
 writeFileSync(root+'.nojekyll','')

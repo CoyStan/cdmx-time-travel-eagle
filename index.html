@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#142222">
-<title>Tenochtitlan • Flight of the Eagle</title>
+<title>Tenochtitlan ⇄ CDMX · 1519 / 2026</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/game.css">
 <link rel="stylesheet" href="./src/native/flight.css">
 </head>
 <body class="ready">
-<canvas id="world" aria-label="Flight over Tenochtitlan"></canvas>
+<canvas id="world" aria-label="Vuelo sobre Tenochtitlan y Ciudad de México"></canvas>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
 <symbol id="wings" viewBox="0 0 84 58">
   <g fill="currentColor">
@@ -30,11 +30,17 @@
 <symbol id="speedIcon" viewBox="0 0 24 24"><path d="M2 8h14a3 3 0 1 0-3-3M5 12h14a2 2 0 1 1-2 2M1 16h9a2.5 2.5 0 1 1-2.5 2.5"/></symbol>
 <symbol id="altIcon" viewBox="0 0 24 24"><path d="m2 19 7-13 4 7 3-5 6 11H2Zm4-7 3 1 2-2"/></symbol>
 </svg>
+<div id="sparks" aria-hidden="true"></div>
 <div id="hud">
+  <div id="portalCount"><span>Portales</span><b id="discovered">0 / 6</b><small id="waypoint"></small></div>
+  <div id="epoch">
+    <button id="eraSwitch" title="Viajar en el tiempo (T)"><span id="eraName">1519 · Tenochtitlan</span><b>⇄</b></button>
+    <div id="landmark"></div>
+  </div>
   <header>
     <div id="identity">
       <svg><use href="#wings"/></svg>
-      <div><h1>Tenochtitlan</h1><div class="era">Lake Texcoco <span>◆</span> 1519</div></div>
+      <div><h1>Tenochtitlan <span>⇄</span> CDMX</h1><div class="era">1519 <span>◆</span> 2026</div></div>
     </div>
     <canvas id="compass" width="820" height="108"></canvas>
     <nav>
@@ -43,6 +49,7 @@
         <button type="button" data-flight="realistic" aria-pressed="false">Realistic</button>
       </div>
       <button id="repeatFlight" hidden aria-label="Retry this approach">↻</button>
+      <button id="audio" title="Sonido (U)" aria-label="Sonido" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="waves" d="M16 8q4 4 0 8m3-11q6 7 0 14"/><path class="slash" d="M3 3l18 18"/></svg></button>
       <button id="expand" title="Fullscreen (L)" aria-label="Fullscreen"><svg><use href="#full"/></svg></button>
       <button id="pause" title="Pause and flight guide (Esc)" aria-label="Pause and flight guide"><svg><use href="#bars"/></svg></button>
     </nav>
@@ -65,10 +72,11 @@
     </div>
   </section>
   <section id="launch">
+    <button id="previewEra">1519 · Ver 2026 ⇄</button>
     <div id="launchActions">
-    <button id="fly"><span class="key launchKey">Space</span><svg class="touch"><use href="#play"/></svg>Take flight</button>
+    <button id="fly"><span class="key launchKey">Space</span><svg class="touch"><use href="#play"/></svg>Volar / Take Flight</button>
     <button id="windows" aria-label="Window run through three workshops"><svg viewBox="0 0 26 22"><path d="M3 8V3h20v5m0 6v5H3v-5M1 11l9 1 3 3 3-3 9-1M8 11l5 1 5-1"/></svg><span class="key padOnly">Y</span>Window run</button>
-    <button id="tour" title="Steer at any time to take over"><svg><use href="#play"/></svg>Guided flight <span class="key desktop">G</span></button>
+    <button id="tour" title="Steer at any time to take over"><svg><use href="#play"/></svg>Vuelo guiado / Guided Rift Tour <span class="key desktop">G</span></button>
     </div>
     <div id="hints" class="desktop">
       <div><kbd>A</kbd><kbd>D</kbd> Steer</div><div><kbd>S</kbd><kbd>W</kbd> Climb / Dive</div>
@@ -76,6 +84,8 @@
     </div>
     <div id="touchHint" class="touch">Drag down to climb &nbsp; · &nbsp; <button id="touchGuide">Flight guide ›</button></div>
   </section>
+  <div id="byline">Vuelo de águila · <a href="https://github.com/nim442/cdmx-eagle" target="_blank" rel="noopener">nim442 · MIT</a> · <a href="./CREDITS.txt" target="_blank" rel="noopener">Créditos</a></div>
+  <div id="riftHelp" class="desktop"><kbd>WASD</kbd> <kbd>Space</kbd> <kbd>Shift</kbd> · <kbd>T</kbd> Viajar en el tiempo · <kbd>G</kbd> Vuelo guiado · <kbd>V</kbd> Foto · <kbd>H</kbd> Ocultar HUD</div>
   <div id="flightHelp" class="desktop"><span class="arcadeHint"><kbd>Space</kbd> Vault or flap <kbd>Shift</kbd> Skim <kbd>F</kbd> Plunge <kbd>E</kbd> Tuck <kbd>Z</kbd> Focus <kbd>Esc</kbd> Guide</span><span class="realHint"><kbd>W</kbd> Dive for speed <kbd>S</kbd> Pull up <kbd>Space</kbd> Flap to climb <kbd>Esc</kbd> Guide</span></div>
   <section id="lesson" hidden>
     <div class="lessonTitle"><span id="lessonName"></span><i><b id="lessonBar"></b></i><span id="lessonCount"></span></div>
@@ -123,7 +133,7 @@
 <div id="pauseScreen" hidden>
   <section role="dialog" aria-modal="true" aria-label="Flight guide">
     <button id="close" aria-label="Close">×</button>
-    <div id="guideHeader"><h2>Flight guide</h2><span>Lake Texcoco &nbsp; ◆ &nbsp; 1519</span></div>
+    <div id="guideHeader"><h2>Flight guide</h2><span>1519 &nbsp; ◆ &nbsp; 2026</span></div>
     <div id="categories" role="group" aria-label="Choose a flight list">
       <button id="moves" aria-controls="destinations" aria-pressed="true">Moves</button>
       <button id="places" aria-controls="destinations" aria-pressed="false">Explore</button>
@@ -189,7 +199,7 @@
           <div><kbd>J</kbd> Hold to snatch</div><div><kbd>B</kbd> Look back</div>
           <div><kbd>Q</kbd> Brake</div><div><kbd>F</kbd> Plunge</div>
         </div>
-        <p class="desktop">A standard controller works too. Move a stick to see its controls. Pull back (S or ↓) to climb. Push forward (W or ↑) to dive. Drag to fly and right-drag to look around. Tap Space as the feet touch water to skip, near a bow to vault or after a hit to recover.</p>
+        <p class="desktop">A standard controller works too. Move a stick to see its controls. Pull back (S or ↓) to climb. Push forward (W or ↑) to dive. Drag to fly and middle-drag to look around. Press T or right-click to change eras. Press U to toggle sound. Tap Space as the feet touch water to skip, near a bow to vault or after a hit to recover.</p>
         <p class="touch">Drag down to climb or up to dive. Hold Skim for low flight. Slide your thumb up to tuck, right to flap or diagonally up towards Brake. From Tuck, slide right to Focus or down and right to Flap. Slide back to release the second control.</p>
         <h3>Camera &amp; replay</h3>
         <div class="bindings desktop">
@@ -217,15 +227,15 @@
     </div>
     <div id="guideKeys" class="desktop"><span>← → &nbsp; Lists</span><span>↑ ↓ &nbsp; Choose</span><span>Enter &nbsp; Fly</span><span>Esc &nbsp; Back</span></div>
     <div id="resumeBar"><button id="resume">Resume flight</button><button id="photoStart">Photo mode <span class="desktop">· V</span></button><button type="button" id="sunlightShift" title="Open a new flight in a separate tab"></button><button id="quality">Graphics · High</button></div>
-    <footer>An imagined flight over the Mexica capital in 1519</footer>
+    <footer>Tenochtitlan 1519 ⇄ Ciudad de México 2026</footer>
   </section>
 </div>
 <div id="loading">
   <img id="loadScene" src="./docs/canal.jpg" fetchpriority="high" alt="">
   <div id="loadContent">
     <svg><use href="#wings"/></svg>
-    <h2>Tenochtitlan</h2>
-    <small>Lake Texcoco &nbsp; ◆ &nbsp; 1519</small>
+    <h2>Tenochtitlan ⇄ CDMX</h2>
+    <small>1519 &nbsp; ◆ &nbsp; 2026</small>
     <div id="loadBar" role="progressbar" aria-label="Loading the city" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
     <div id="loadLabel"><span id="loadStep">Preparing flight</span><span id="loadPercent">0%</span></div>
     <span id="loadBytes">Opening the valley</span>

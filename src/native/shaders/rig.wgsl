@@ -1503,7 +1503,11 @@ struct VS {
   @location(6) rim:vec4f,
 }
 fn projectedSurface(m:Mesh,i:u32)->VS{
-  let v=place(m,i);
+  var v=place(m,i);
+  if(f.rift.x>.5&&v.material==30u){
+    v.p.y-=104.*(1.-smoothstep(2230.,3020.,length(v.p.xz)));
+    v.prior=v.p;
+  }
   let clip=f.clip*vec4f(v.p,1.);
   var section=select(m.rim,vec4f(m.p,1.),v.material==46u);
   if(v.material>=71u&&v.material<=88u){

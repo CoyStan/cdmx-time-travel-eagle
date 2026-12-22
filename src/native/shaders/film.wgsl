@@ -502,6 +502,19 @@ fn captureResponse(light:vec3f)->vec3f{
   let motion=dot(abs(src.rgb-exposure),luminance)/(.006+dot(src.rgb+exposure,luminance));
   let circle=select(0.,lensRadius(src.w),f.focus.w>=.5&&f.air.w>3.5);
   var col=aperture(v.uv,src,exposure,circle);
+  if(f.rift.y>0.){
+    let uv=v.uv-vec2f(.5,.59);
+    let radius=length(uv*f.screen.xy/f.screen.y);
+    let t=1.-f.rift.y;
+    let wave=radius-(.04+1.24*t);
+    let edge=exp(-abs(wave)*35.);
+    let shift=uv*f.rift.y*(.052+.13*edge);
+    let red=textureSampleLevel(linearFrame,smoothTex,v.uv+shift,0.).r;
+    let blue=textureSampleLevel(linearFrame,smoothTex,v.uv-shift,0.).b;
+    let tint=mix(vec3f(3.,1.43,.12),vec3f(.04,2.42,2.88),smoothstep(.09,.48,t));
+    col=mix(col,vec3f(red,col.g,blue),.83)+tint*f.rift.y*(.96*edge+.104+.177*exp(-wave*wave*44.));
+  }
+  col*=mix(vec3f(1.),vec3f(1.31,.88,.67),f.rift.z);
   let sampleLens=smoothstep(1.,2.,f.air.w);
   let glass=f.air.w>3.5;
   if(glass){

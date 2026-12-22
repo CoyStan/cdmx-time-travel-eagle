@@ -198,7 +198,9 @@ async function buildRenderer(gpu,sceneReady){
   const clip=device.features.has('clip-distances')
   const late=info.lighting==='late'?visibilityBuffer(gpu,globals,geometryLayout,light):null
   const query=globalThis.location?.search
-  const choice=surfaceChoice(info,query)
+  const preset=new URLSearchParams(query)
+  const balanced=preset.get('quality')!=='high'&&preset.get('quality')!=='ultra'
+  const choice=balanced&&!preset.has('materials')?'portable':surfaceChoice(info,query)
   const selectSplit=new URLSearchParams(query).get('materials')==='split'
   const initial=late?(choice==='portable'?choice:'full'):selectSplit?'split':choice
   // Reuse the district surface slot. The split pass already finished
@@ -331,7 +333,7 @@ async function buildRenderer(gpu,sceneReady){
   // are reserved for higher viewpoints where they can reject more city.
   // Fibre mode 1 splits the closest hair, straw and flight feathers, 2
   // also splits vegetation. The latter costs more on the canal.
-  const controls={soot:1,thermals:1,airWork:Number(new URLSearchParams(query).get('airwork')??2),districtAir:sun[1]>.6?.738:.612,skyCache:new URLSearchParams(query).get('skycache')==='off'?0:1,exposure:1.07,direct:1.146,indirect:1.027,quality:1,actors:.792,pose:1,receivers:1,bundles:1,early:2,visibility:6,casters:1,plume:2,fibres:1,reflectedFibres:1,wear:1,aa:1,contact:2.069,sharpness:.213,shutter:.078,glow:.027,meter:.836,vignette:.486,grounding:1,
+  const controls={soot:1,thermals:1,airWork:Number(new URLSearchParams(query).get('airwork')??2),districtAir:sun[1]>.6?.738:.612,skyCache:new URLSearchParams(query).get('skycache')==='off'?0:1,exposure:1.07,direct:1.146,indirect:1.027,quality:balanced?0:preset.get("quality")==="ultra"?2:1,actors:.792,pose:1,receivers:1,bundles:1,early:2,visibility:6,casters:1,plume:2,fibres:1,reflectedFibres:1,wear:1,aa:1,contact:2.069,sharpness:.213,shutter:.078,glow:.027,meter:.836,vignette:.486,grounding:1,
     gi:1,sky:.974,bounce:1.367,bias:1,penumbra:1.281,foreground:1,decorrelate:1,garments:1,shafts:1,aerosol:.614,grade:.556,
     ripples:.893,reedWater:1.556,reflectivity:1,fetch:1,refraction:1,wetStone:1,rebound:1.4,skylake:1.58,mist:1,horizon:1,solar:1,panorama:1,
     localLight:1,returnLight:.677,thinness:1.061,visualize:0,contactRay:1,skin:1,cloth:1,shape:1,lamps:1,embers:1,inner:1,showInner:0,templeGI:1,marketGI:1,northGI:1,wakes:1.358,swirl:.518,paving:1,depthCuts:1,sediment:1,waterWear:1}
@@ -344,7 +346,7 @@ async function buildRenderer(gpu,sceneReady){
   if(sun[1]<.26)Object.assign(controls,{indirect:.804,direct:1.925,exposure:.877,glow:.045,rebound:2.216,skylake:1.46,penumbra:1.15,sky:.986,aerosol:.256,panorama:.412,districtAir:.414,mist:.673})
   info.sun=Array.from(sun)
   const survey=skySurvey()
-  const frame=new Float32Array(312)
+  const frame=new Float32Array(316)
   sunBank(frame,sun,'mexica')
   const sprayContact=cameraSpray(info)
   const chambers=new Float32Array(chartFloats)
@@ -386,7 +388,7 @@ async function buildRenderer(gpu,sceneReady){
       frame[137]=mask===MIRROR?image.mirror.height:image.color.height
       frame[138]=mask
       gpu.write(uniform,frame)
-      const coverage=mask===MIRROR&&eye.y<.24?0:controls.visibility===6&&eye.y<3.87?3:controls.visibility
+      const coverage=frame[312]&&mask===EYE?0:mask===MIRROR&&eye.y<.24?0:controls.visibility===6&&eye.y<3.87?3:controls.visibility
       subset.classify(cmd,clip,eye,bias,cut,coverage,(pixels||frame[137])*controls.actors,controls.casters,controls.plume,controls.pose,
         controls.receivers&&mask===NEAR&&(pixels===2560||skyCaster)?camera.matrix:null,skyCaster?.axis??sun)
     }
@@ -398,11 +400,11 @@ async function buildRenderer(gpu,sceneReady){
     const early=mask===EYE?earlyMain:mask===MIRROR?earlyMirror:relay?solidFlux:mask===NEAR?earlyDepth:null
     const colour=mask===EYE||mask===MIRROR
     const pipeline=mask===EYE?main:mask===MIRROR?mirror:mask===ROOFS?terrain:relay?maskedFlux:shadow
-    function issue(pass,solids,divide,layer=0){
+    function issue(pass,solids,divide,layer=0,modern=false){
       if(!solids)pass.setPipeline(pipeline)
       pass.setBindGroup(0,header)
       if(colour)pass.setBindGroup(2,sunGroup)
-      subset.draw(pass,solids,pipeline,divide,layer?peel:null,layer>1)
+      subset.draw(pass,solids,pipeline,divide,layer?peel:null,layer>1,modern)
     }
     function bundleFor(solids,divide,layer=0){
       const colorFormats=(mask===EYE?opaqueTargets:mask===MIRROR?mirrorTargets:relay?fluxTargets:[]).map(t=>t.format)
@@ -415,7 +417,8 @@ async function buildRenderer(gpu,sceneReady){
       if(early){sorted=bundleFor(early);grouped=bundleFor(early,true)}
       if(colour&&early&&!late){strands=bundleFor(early,true,1);leaves=bundleFor(early,true,2)}
     }
-    function draw(pass){
+    function draw(pass,modern=false){
+      if(modern)return issue(pass,early,true,0,true)
       const divide=controls.early>1
       const layer=divide&&early&&colour&&!late?(mask===EYE?controls.fibres:controls.reflectedFibres):0
       if(commands&&controls.bundles){
@@ -475,11 +478,11 @@ async function buildRenderer(gpu,sceneReady){
     if(image)for(const target of Object.values(image))target.destroy()
     const w=innerWidth,h=innerHeight
     const q=controls.quality
-    const scale=Math.min([1,1.38,1.83][q],Math.max(1,devicePixelRatio),Math.sqrt([1450000,2450000,4550000][q]/(w*h)))
+    const scale=Math.min([.78,1.38,1.83][q],Math.max(1,devicePixelRatio),Math.sqrt([610000,2450000,4550000][q]/(w*h)))
     const W=round(w*scale),H=round(h*scale)
     gpu.canvas.width=W;gpu.canvas.height=H
     camera.aspect=W/H;camera.updateProjectionMatrix()
-    const frac=[.47,.741,.9][q]
+    const frac=[.35,.741,.9][q]
     const from=GPUTextureUsage.COPY_SRC,to=GPUTextureUsage.COPY_DST
     image={facets:tex('Optical interfaces',W,H,'rg32uint'),material:tex('Diffuse and surface direction',W,H,'rg32uint'),color:tex('Linear HDR',W,H,'rgba16float',from),velocity:tex('Motion',W,H,'rgba16float',sensor?from:0),
       underwater:tex('Lake transmission',W,H,'rgba16float',to),
@@ -540,14 +543,16 @@ async function buildRenderer(gpu,sceneReady){
   }
   await illuminate()
   function render(time,dt,state){
-    const c=camera.position,p=state.p
+    const c=camera.position,p=state.p,modern=state.modern
+    const swapped=!!frame[312]!==!!modern
+    frame[312]=modern?1:0;frame[313]=state.pulse||0;frame[314]=state.sunset||0
     const jitter=controls.aa
     const W=image.color.width,H=image.color.height
     // A replay can seek without moving beyond a camera cut. Never sample
     // a future colour, contact shadow or feather pose after that seek.
     const cut=time<lastTime||dt<0||Math.hypot(frame[140]-c.x,frame[141]-c.y,frame[142]-c.z)>6
     lastTime=time
-    if(cut)history=0
+    if(cut||swapped)history=0
     // The preceding focal length and flight state matter for more than
     // the camera. A nearby shoot, a drying cloth and even a tapered quill
     // can change their shape in response to the lens or the bird.
@@ -577,7 +582,7 @@ async function buildRenderer(gpu,sceneReady){
     // Reflection rays travel outside the color camera, especially with
     // the lens just over a ripple. Pad the frustum, including culling.
     for(let k=0;k<16;k+=4){mirrorVP[k]/=1.207;mirrorVP[k+1]/=1.207}
-    const moves=first||Math.hypot(c.x-center[0],c.z-center[2])>24||abs(c.y-center[1])>30
+    const moves=first||swapped||Math.hypot(c.x-center[0],c.z-center[2])>24||abs(c.y-center[1])>30
     if(moves){
       center[0]=c.x;center[1]=c.y;center[2]=c.z
       lights[1]=sunClip([c.x,Math.max(16,c.y*.19),c.z],113,500,3072)
@@ -602,7 +607,7 @@ async function buildRenderer(gpu,sceneReady){
       smooth(95.,56.,temple)*smooth(72.,59.,c.y))
     foregroundBlend=dt>0&&history>1?
       foregroundBlend+(proximity-foregroundBlend)*(1.-Math.exp(-17.4*dt)):proximity
-    const focus=controls.quality&&foregroundBlend>.003?controls.foreground*foregroundBlend:0
+    const focus=!modern&&controls.quality&&foregroundBlend>.003?controls.foreground*foregroundBlend:0
     const origin=[c.x+ahead.x*2.69,c.y+ahead.y*2.69,c.z+ahead.z*2.69]
     const frontal=sunClip(origin,3.84,160,2560)
     frame.set(frontal,220)
@@ -638,105 +643,119 @@ async function buildRenderer(gpu,sceneReady){
     if(history<=1)frame.copyWithin(288,284,288)
     writeCharts(chambers,c)
     gpu.write(chartBuffer,chambers)
-    frame.set(first?camera.matrix:previous,32)
+    const carryHistory=history>1
+    frame.set(first||!carryHistory?camera.matrix:previous,32)
     for(let i=0;i<lights.length;i++)frame.set(lights[i],48+i*16)
     frame.set(mirrorVP,112)
     frame.set([c.x,c.y,c.z,time,...sun,seq,0,0,0,dt,c.x,c.y,c.z,controls.quality,p.x,p.y,p.z,state.skim,controls.exposure,controls.direct,controls.indirect,state.speed],128)
     const carry=history>1&&dt>=0&&dt<.147
-    const fresh=survey(frame,camera,time,carry,controls.skyCache&&controls.quality<2,seq)
-    frame[300]=controls.districtAir
+    // The balanced preset retains the full spherical cloud survey. Camera
+    // bearings still reproject it, including on the first frame of a cut.
+    const fresh=(first||controls.quality>0||!controls.skyCache)&&survey(frame,camera,time,carry,controls.skyCache&&controls.quality<2,seq)
+    if(!fresh&&!controls.quality)frame[295]=0
+    frame[300]=modern?0:controls.districtAir
     sprayContact(frame,state,c,controls.glassSpray!==0)
     timers.start(seq++)
     draws.update(eagle)
     const cmd=device.createCommandEncoder({label:'Flight '+seq})
     draws.quills.simulate(cmd,time,dt,state,controls.billow,history<=1,timers)
-    gravity.step(cmd,c,time,controls.wakes,timers,state.replay?.boats)
-    surface.update(c,controls.wakes,controls.fetch)
-    lakeField.prepare(cmd,time,timers.mark('Wind').timestampWrites)
-    dew.step(cmd,time,dt,history<=1)
-    draws.animate(cmd,controls.garments,timers)
-    lakeField.update(cmd,dt,time,camera,state,timers.mark('Water').timestampWrites,contact.dispatch)
-    air.update(lakeField.sources,time,dt,state,eagle.vanes,eagle.palette)
-    pavement.move(cmd,dt,history<=1||dt>.106)
-    if(moves)shadows[1].cast(cmd,lights[1],1.1)
-    shadows[2].cast(cmd,lights[2])
-    shadows[3].cast(cmd,lights[3])
-    if(focus>0)fine.cast(cmd,frontal)
-    if(controls.quality>=1&&c.y<78.&&c.y>-.032){
-      const direction=sunClip([c.x+11*ahead.x,c.y+11*ahead.y,c.z+11*ahead.z],22.,104,1536,skyAxis)
-      gpu.write(softProjection,direction)
-      softSky.cast(cmd,direction,.797)
+    if(!modern){
+      gravity.step(cmd,c,time,controls.wakes,timers,state.replay?.boats)
+      surface.update(c,controls.wakes,controls.fetch)
+      lakeField.prepare(cmd,time,timers.mark('Wind').timestampWrites)
+      dew.step(cmd,time,dt,history<=1)
+      draws.animate(cmd,controls.garments,timers)
+      lakeField.update(cmd,dt,time,camera,state,timers.mark('Water').timestampWrites,contact.dispatch)
+      air.update(lakeField.sources,time,dt,state,eagle.vanes,eagle.palette)
+      pavement.move(cmd,dt,history<=1||dt>.106)
+      if(moves)shadows[1].cast(cmd,lights[1],1.1)
+      shadows[2].cast(cmd,lights[2])
+
+      if(focus>0)fine.cast(cmd,frontal)
+      if(controls.quality>=1&&c.y<78.&&c.y>-.032){
+        const direction=sunClip([c.x+11*ahead.x,c.y+11*ahead.y,c.z+11*ahead.z],22.,104,1536,skyAxis)
+        gpu.write(softProjection,direction)
+        softSky.cast(cmd,direction,.797)
+      }
+      if(controls.quality>=1&&rebound>0&&c.y<(controls.quality>=2?15.:8.5))underHull(cmd,camera,timers,controls.quality>=2)
     }
-    if(controls.quality>=1&&rebound>0&&c.y<(controls.quality>=2?15.:8.5))underHull(cmd,camera,timers,controls.quality>=2)
-    eye.prepare(cmd,camera.matrix,1,c.y<-.17?64:10000)
+    shadows[3].cast(cmd,lights[3])
+    eye.prepare(cmd,camera.matrix,controls.quality||modern?1:1.85,c.y<-.17?64:10000)
     if(sensor)sensor.frame.set(frame)
-    air.shadow(cmd,eye.header,maps.sky,timers,controls.soot&&controls.thermals&&controls.districtAir&&controls.quality)
-    waveOptics(cmd,eye.header,timers)
-    litter.step(cmd,eye.lakeHeader,timers,controls.floating&&controls.quality&&Math.abs(c.y)<20.4)
+    if(!modern){
+      air.shadow(cmd,eye.header,maps.sky,timers,controls.soot&&controls.thermals&&controls.districtAir&&controls.quality)
+      if(controls.quality||seq<=2||seq%3===0)waveOptics(cmd,eye.header,timers)
+      litter.step(cmd,eye.lakeHeader,timers,controls.floating&&controls.quality&&Math.abs(c.y)<20.4)
+    }
     if(fresh){
       marchSky(cmd,eye.header,timers,carry,controls.quality>=2)
       condition(cmd,eye.header,timers)
     }
-    if(rebound>0)caustic.draw(cmd,eye.header,timers,c.y<7.97||state.plunge>.001&&p.y<1.32)
-    if(controls.quality&&reflectedSun)relayLight(cmd,eye.header,timers)
+    if(!modern&&rebound>0)caustic.draw(cmd,eye.header,timers,c.y<7.97||state.plunge>.001&&p.y<1.32)
+    if(!modern&&controls.quality&&reflectedSun)relayLight(cmd,eye.header,timers)
     if(!controls.airWork)composite.integrateLight(cmd,eye.header,image,0)
     const frameAttachments=[clear(image.color),clear(image.velocity),clear(image.material),clear(image.facets)]
     let worldPass=stages?stages.eye.begin(cmd,timers.mark('Coverage')):cmd.beginRenderPass({label:'Main camera',colorAttachments:frameAttachments,
       depthStencilAttachment:clearDepth(image.depth,0),...timers.mark('Scene')})
-    eye.draw(worldPass)
+    eye.draw(worldPass,modern)
     worldPass.end()
     if(stages)stages.eye.shade(cmd,eye,solveGroup,frameAttachments,timers.mark('Scene'),gradeMain,waterLight).end()
-    if(controls.visibility>1&&c.y>=.24)wet.generate(cmd,eye.header)
-    // A submerged mirror sees the near hulls, paddle blades and bird
-    // against the bed. Nothing beyond attenuation distance survives.
-    lakeEye.prepare(cmd,mirrorVP,1.32,c.y<-.014?27:10000)
-    let r=stages?stages.mirror.begin(cmd,timers.mark('Mirror cover')):cmd.beginRenderPass({label:'Planar lake',colorAttachments:[clear(image.mirror)],
-      depthStencilAttachment:clearDepth(image.reflectedDepth,0),...timers.mark('Reflection')})
-    if(controls.visibility===5&&c.y>=.24||controls.visibility>=6&&c.y>=3.87)wet.limit(r,lakeEye.header)
-    lakeEye.draw(r)
-    if(c.y>=-.014)litter.mirror(r,eye,waterLight,true)
-    if(stages){
+    if(!modern){
+      if(controls.visibility>1&&c.y>=.24)wet.generate(cmd,eye.header)
+      // A submerged mirror sees the near hulls, paddle blades and bird
+      // against the bed. Nothing beyond attenuation distance survives.
+      lakeEye.prepare(cmd,mirrorVP,controls.quality?1.32:3.4,c.y<-.014?27:10000)
+      let r=stages?stages.mirror.begin(cmd,timers.mark('Mirror cover')):cmd.beginRenderPass({label:'Planar lake',colorAttachments:[clear(image.mirror)],
+        depthStencilAttachment:clearDepth(image.reflectedDepth,0),...timers.mark('Reflection')})
+      if(controls.visibility===5&&c.y>=.24||controls.visibility>=6&&c.y>=3.87)wet.limit(r,lakeEye.header)
+      lakeEye.draw(r)
+      if(c.y>=-.014)litter.mirror(r,eye,waterLight,true)
+      if(stages){
+        r.end()
+        r=stages.mirror.shade(cmd,lakeEye,solveGroup,[clear(image.mirror)],timers.mark('Reflection'),gradeMirror,waterLight)
+      }
+      if(c.y>=-.014){r.setPipeline(skyRef);r.setBindGroup(0,lakeEye.header);r.draw(3);litter.mirror(r,eye,waterLight)}
       r.end()
-      r=stages.mirror.shade(cmd,lakeEye,solveGroup,[clear(image.mirror)],timers.mark('Reflection'),gradeMirror,waterLight)
-    }
-    if(c.y>=-.014){r.setPipeline(skyRef);r.setBindGroup(0,lakeEye.header);r.draw(3);litter.mirror(r,eye,waterLight)}
-    r.end()
-    radiance.resolve(cmd,timers)
-    if(refract>0){
-      // The hull, blade, wet stairs and rushes continue through the water.
-      // Only split the tile pass within reach of visible submerged detail.
-      const size=[W,H]
-      cmd.copyTextureToTexture({texture:image.color},{texture:image.underwater},size)
-      cmd.copyTextureToTexture({texture:image.depth},{texture:image.bedDepth},size)
+      radiance.resolve(cmd,timers)
+      if(refract>0){
+        // The hull, blade, wet stairs and rushes continue through the water.
+        // Only split the tile pass within reach of visible submerged detail.
+        const size=[W,H]
+        cmd.copyTextureToTexture({texture:image.color},{texture:image.underwater},size)
+        cmd.copyTextureToTexture({texture:image.depth},{texture:image.bedDepth},size)
+      }
     }
     worldPass=cmd.beginRenderPass({label:'Lake surface and spray',colorAttachments:
         [image.color,image.velocity].map(t=>({view:t.createView(),loadOp:'load',storeOp:'store'})),
         depthStencilAttachment:{view:image.depth.createView(),depthLoadOp:'load',depthStoreOp:'store'},
         ...timers.mark('Surface')})
-    worldPass.setBindGroup(0,eye.lakeHeader);worldPass.setBindGroup(1,eye.subset.subset);worldPass.setBindGroup(2,waterLight)
-    worldPass.setBindGroup(3,mirrorGroup)
-    if(c.y<.36){
-      worldPass.setPipeline(bedPass);worldPass.draw(3)
-      worldPass.setPipeline(waterGarden);worldPass.setIndexBuffer(ribbon,'uint16')
-      worldPass.drawIndexed(leaves.length,27*27)
+    if(!modern){
+      worldPass.setBindGroup(0,eye.lakeHeader);worldPass.setBindGroup(1,eye.subset.subset);worldPass.setBindGroup(2,waterLight)
+      worldPass.setBindGroup(3,mirrorGroup)
+      if(c.y<.36){
+        worldPass.setPipeline(bedPass);worldPass.draw(3)
+        worldPass.setPipeline(waterGarden);worldPass.setIndexBuffer(ribbon,'uint16')
+        worldPass.drawIndexed(leaves.length,27*27)
+      }
+      if(c.y<.36||state.leaps?.length||state.fishCatch)fish(worldPass,schools,camera,state,cut?0:dt,eagle)
+      if(c.y<.0)litter.draw(worldPass)
+      worldPass.setPipeline(waterPass);lakeField.draw(worldPass)
+      if(c.y>=.0)litter.draw(worldPass)
+      if(c.y<.36){
+        worldPass.setPipeline(flotsam);worldPass.draw(6,35*35*14)
+      }
     }
-    if(c.y<.36||state.leaps?.length||state.fishCatch)fish(worldPass,schools,camera,state,cut?0:dt,eagle)
-    if(c.y<.0)litter.draw(worldPass)
-    worldPass.setPipeline(waterPass);lakeField.draw(worldPass)
-    if(c.y>=.0)litter.draw(worldPass)
-    if(c.y<.36){
-      worldPass.setPipeline(flotsam);worldPass.draw(6,35*35*14)
-    }
+    scene.modern?.draw(worldPass,camera,carryHistory?previous:camera.matrix,time,state)
     worldPass.setPipeline(skybox);worldPass.setBindGroup(0,eye.header);worldPass.draw(3)
     worldPass.end()
-    if(controls.grounding)grounding.draw(cmd,eye.header,image,timers,c)
+    if(!modern&&controls.grounding)grounding.draw(cmd,eye.header,image,timers,c)
     // Recycle the transmission texture after the lake pass. Only shots
     // close to the lake need a resolved background behind the spray.
     if(p.y<2.01||state.breach>0||state.plunge>0){
       cmd.copyTextureToTexture({texture:image.color},{texture:image.underwater},[W,H])
     }
     if(controls.airWork)composite.integrateLight(cmd,eye.header,image,controls.airWork)
-    air.render(cmd,image,eye.header,waterLight,timers,controls.thermals)
+    if(!modern)air.render(cmd,image,eye.header,waterLight,timers,controls.thermals)
     const linear=composite.draw(cmd,eye.header,image,controls,state,c)
     if(sensor){sensor.linear=linear;sensor.velocity=image.velocity}
     timers.resolve(cmd)

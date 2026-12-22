@@ -39,6 +39,7 @@ struct Frame {
   embers:vec4f, // smoke amplitude, spray age, density and seed
   beam:vec4f, // spectral irradiance of the sun
   bank:vec4f, // cloud origin and slope of the sun ray
+  rift:vec4f,
 }
 @group(0) @binding(0) var<uniform> f:Frame;
 @group(0) @binding(1) var atlas:texture_2d_array<f32>;

@@ -1,4 +1,4 @@
-# CDMX — a single flight above Tenochtitlan
+# CDMX · a single flight above Tenochtitlan
 
 This 34-second silent shot uses the Canelo / Volo 10 game’s actual 3D city, eagle rig, boats, walkers, water contacts and atmospheric lighting. The flight and camera are scripted for the film. The controller follows a faster, steeper climb than normal gameplay. The renderer runs offline at one new simulation and render per 1/120 second. No frames are interpolated.
 

@@ -1,6 +1,7 @@
 export async function graphics(canvas,onError){
-  if(!navigator.gpu)throw Error('WebGPU unavailable. Open in a recent Chrome on this Mac.')
-  const adapter=await navigator.gpu.requestAdapter({powerPreference:'high-performance'})
+  if(!navigator.gpu)throw Error('WebGPU unavailable. Open in a recent Chrome with hardware acceleration enabled.')
+  const windows=navigator.userAgentData?.platform==='Windows'
+  const adapter=await navigator.gpu.requestAdapter(windows?{}:{powerPreference:'high-performance'})
   if(!adapter)throw Error('Cannot access a hardware WebGPU adapter.')
   const optional=['indirect-first-instance','timestamp-query','clip-distances']
   const requested=optional.filter(f=>adapter.features.has(f))

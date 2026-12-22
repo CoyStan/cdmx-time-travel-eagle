@@ -20,12 +20,12 @@ const dest=live?'output/live/Tenochtitlan.html':low?'output/low/Tenochtitlan.htm
 if(trial||low||live)await build({define,base:'./',configFile:false,envFile:false,build:{copyPublicDir:!live,outDir:root,rollupOptions:{input:page}}})
 const read=path=>readFileSync(path,'utf8')
 const data=(type,file)=>'data:'+type+';base64,'+readFileSync(file).toString('base64')
-const types={jpg:'image/jpeg',webp:'image/webp',gz:'application/gzip'}
+const types={jpg:'image/jpeg',webp:'image/webp',gz:'application/gzip',json:'application/json'}
 const media=[]
 // Read the private art pack in place. A live build needs no second
 // uncompressed directory full of copies of the same 100 resources.
 const art=live?resolve('public'):root
-for(const sub of ['art','env']){
+for(const sub of ['art','env','modern']){
   if(!readdirSync(art).includes(sub))continue
   for(const file of readdirSync(art+'/'+sub).sort()){
     // The cloud volume replaces the old flat weather plate.
@@ -39,6 +39,7 @@ for(const sub of ['art','env']){
 }
 if(!media.some(t=>t.path.endsWith('sculpt.bin.gz')))throw Error('Missing game geometry. Run npm run sculpt first.')
 const notices=[
+  read('LICENSE'),read('CREDITS.md'),read('notices/meshoptimizer.txt'),read('notices/three.txt'),
   'Kloofendal 38d Partly Cloudy Pure Sky, Greg Zaal and Jarod Guest (CC0) https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky',
   'Flight of the Eagle. See README.md for sources, license details and reproduction instructions.',
   'Core human assets from MakeHuman, CC0. https://www.makehumancommunity.org/about/license.html',
@@ -62,9 +63,8 @@ file=file.replace(/<script type="module"[^>]*src="\.\/([^"]+)"><\/script>/,(_,pa
 if(!engine.includes('requestAdapter')||!engine.includes('createRenderPipelineAsync')||
    /WebGLRenderer|WebGPURenderer|THREE\.REVISION/.test(engine))throw Error('Expected only the native WebGPU engine')
 if(/src="\.\/assets|href="\.\/assets|url\(\.\//.test(file))throw Error('Unbundled external resource')
-if(/AudioContext|createOscillator|new Audio\b|HTMLAudioElement|<audio\b|id="sound"/.test(engine+file))
-  throw Error('Sound code in silent edition')
-const policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+file=file.replaceAll('href="./CREDITS.txt"', 'href="'+data('text/plain;charset=utf-8','CREDITS.md')+'" download="CREDITS.txt"')
+const policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src data: blob:; font-src data:; media-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
 file=file.replace('<head>',()=>'<head>\n<meta http-equiv="Content-Security-Policy" content="'+policy+'">')
 const load=`window.nativeAssets=Object.create(null)
 for(const tag of document.querySelectorAll('script[data-asset]')){
@@ -142,7 +142,7 @@ try{
   append(' '.repeat(firstSlot+extra*step-bytes))
   for(const item of media)asset(item)
   append('<script type="module">'+load+engine+'</script>\n'+file.slice(end))
-  append('\n<!--\n'+notices.replaceAll('--','—')+'\n-->')
+  append('\n<!--\n'+notices.replaceAll('--','·')+'\n-->')
   if(shared)ftruncateSync(out,bytes)
 }finally{closeSync(out)}
 renameSync(part,dest)

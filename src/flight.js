@@ -289,12 +289,13 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     eagle.update(dt,{...state,pitch:glide,time,altitude,above})
     if(state.manual&&!guided)world.flex(state,dt)
   }
-  function update(dt,time,controls,flying,mode){
+  function update(dt,time,controls,flying,mode,rift=null){
+    const safe=rift?.safe
     const guided=assisted||state.directed
     state.directed=false
     // The next contact sweep needs the posed wrist at the last force
     // step. A whole display frame of lag can miss a branch at speed.
-    const stepPose=flying&&!guided&&state.instinct&&dt>0
+    const stepPose=!safe&&flying&&!guided&&state.instinct&&dt>0
     wristRoom=Infinity
     above.fill(0)
     if(flying){
@@ -303,10 +304,10 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
           const vertical=pitchAxis(controls,state.firstDive)
           if(vertical!==controls.vertical)controls={...controls,vertical}
         }
-        world.gather(state,dt,time)
+        if(!safe)world.gather(state,dt,time)
         // Crowd positions advance once a frame. Relative ground speed
         // and wrist height can change more rapidly over a parapet.
-        if(state.manual){
+        if(state.manual&&!safe){
           if(!stepPose)wristRoom=strokeClearance(state,world.list)
           if(instinct&&!(controls.vertical<-.56))shoulderRoom(above,state,world.list,dt)
         }
@@ -324,6 +325,7 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
         }
         const step=Math.min(1/120,banks?until-dt+remain:remain)
         if(guided)direct(step,controls)
+        else if(safe)rift.fly(step,command,wind)
         else world.fly(state,step,command,wind)
         remain-=step
         if(stepPose){
@@ -332,7 +334,7 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
         }
       }
     }
-    if(!stepPose)pose(dt,time,flying,guided)
+    if(!stepPose)pose(dt,time,flying,guided||safe)
     const {yaw,bank,glide,speed,skim}=state
     const wide=mode===1,first=mode===2
     eagle.root.visible=!first
@@ -386,7 +388,7 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     const distance=(wide?6.65:soaring?3.96+.52*reveal:4.48)*(portrait?1+clamp(.58*(1.52-aspect),0,.62):Math.max(1,1.52/aspect))
     const offset=(wide?.132:.139)+.017*fast
     state.heading=-yaw
-    if(state.manual&&!guided){
+    if(!safe&&state.manual&&!guided){
       arm.aim(dt,camera,state,head,dip,camBank,distance,offset,first,wide,time,seat)
       if(instinct){
         const q=state.chaseMotion??={}
@@ -399,13 +401,14 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     const a=clamp(dip-offset,-1.538,1.538)
     let x=p.x+sin(head)*cos(a)*distance, z=p.z+cos(head)*cos(a)*distance
     let y=Math.max(p.y-sin(a)*distance,.62)
+    const surfaceAt=safe?rift.height:ground.at
     // Work along the entire camera boom. An intervening ledge pushes up
     // the lens. Release the excess lift progressively after clearing it.
     const dx=x-p.x,dz=z-p.z
     let wanted=0
     if(!first){
       for(const t of [.23,.47,.69,.84,1,1.13]){
-        const surface=ground.at(p.x+dx*t,p.z+dz*t,true)
+        const surface=surfaceAt(p.x+dx*t,p.z+dz*t,true)
         if(!surface)continue
         const raise=p.y+(surface+.361-p.y)/t-y
         wanted=Math.max(wanted,Math.min(distance*.95,raise))
@@ -416,14 +419,14 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     // Remain under the deck until both the pilot and lens have passed it.
     // Keep the chase lens on the same side of a bridge deck as the eagle.
     let cut=0
-    if(y<10){
+    if(!safe&&y<10){
       for(const b of city.bridges){
         const u=x-b.x,v=z-b.z
         if(abs(b.rot?v:u)>b.span*.5)continue
         const along=b.rot?u:v
         const d=Math.max(0,abs(along)-deckOffset(b,along))
         if(d>8.6)continue
-        if(gates.under(p,b)||p.y<2.58&&ground.at(x,z)===0){
+        if(gates.under(p,b)||p.y<2.58&&surfaceAt(x,z)===0){
           const ceiling=2.396+.143*Math.max(0,d-1.84)**2
           // Soft cap the rising boom, preserving a constant world height
           // when the eagle starts to pull out over the far embankment.
@@ -436,7 +439,7 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     // A previous low ceiling must not push the escaping camera through
     // the intervening parapet on the far side.
     const cleared=relief>.001?Math.max(0,relief-wanted):compress
-    y=Math.max(.562,ground.at(x,z)+.279,y-Math.max(cut,Math.min(compress,cleared)))
+    y=Math.max(.562,surfaceAt(x,z)+.279,y-Math.max(cut,Math.min(compress,cleared)))
     if(first){
       camera.position.set(p.x,p.y+.144,p.z)
       camera.rotation.set(dip,head,camBank,'YXZ')
@@ -449,7 +452,12 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
       camera.rotation.set(viewPitch,head,camBank,'YXZ')
     }
   }
-  return {state,reset,update,world,beat(){
+  function show(dt,time){
+    eagle.root.visible=true
+    camYaw=state.yaw;camPitch=state.glide-.22;camBank=state.bank*.2
+    pose(dt,time,true,true)
+  }
+  return {state,reset,update,world,show,beat(){
     if(assisted)remaining=.53
     else if(!kick(state)){
       if(!instinct||!wallTap(state))flick(state)

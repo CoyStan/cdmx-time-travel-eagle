@@ -153,5 +153,10 @@ fn shade(v:VS,g:Differentials)->vec3f{
     }
     return rgb;
   }
-  return aerial(rgb,-eye,d,(v.p.y+f.eye.y)*.5);
+  let lit=aerial(rgb,-eye,d,(v.p.y+f.eye.y)*.5);
+  if(id==30u&&f.rift.x>.5){
+    // Let the low foothills disappear into the same haze as the skyline.
+    return mix(lit,vec3f(.53,.512,.49),.76*(1.-smoothstep(0.,520.,v.p.y)));
+  }
+  return lit;
 }

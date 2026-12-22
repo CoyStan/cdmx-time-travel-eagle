@@ -312,7 +312,7 @@ fn boundaryHistory(pos:vec2i,uv:vec2f,z:f32,flow:vec4f)->Boundary{
   // Integrate the column in front of the opaque and reflected light.
   // Contact, crevice shadows and diffuse return belong to the receiver.
   // A dark leaf behind white steam must not paint black specks on it.
-  var plume=textureLoad(rising,pos,0);
+  var plume=select(textureLoad(rising,pos,0),vec4f(0.),f.rift.x>0.);
   if(plume.a>.001){
     // Suppress the stratified integration pattern without blurring
     // the receiver. Never carry smoke over a wing or a nearer surface

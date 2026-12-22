@@ -19,3 +19,16 @@ For this game, the authors interpolated missing or discontinuous terrain, shorte
 
 Cinzel and Manrope are distributed through Fontsource under the SIL Open Font License 1.1. Keep the [Cinzel](notices/cinzel.txt) and [Manrope](notices/manrope.txt) notices with the font files. Code and tools use [gl-matrix](notices/gl-matrix.txt), [Three.js](notices/three.txt) and [meshoptimizer](notices/meshoptimizer.txt) under MIT licenses. The playable renderer uses WebGPU directly. Dependency versions and additional package licenses are recorded in [package-lock.json](package-lock.json).
 
+## Tenochtitlan ⇄ CDMX
+
+The 1519 world, Golden Eagle, flight model, WebGPU engine and original interface come from [CDMX Eagle by nim442](https://github.com/nim442/cdmx-eagle), distributed under the included MIT license. This edition adds a second era, a linked flight route, portals, new interface elements and synthesized sound.
+
+The 2026 scene is an interpretation of Mexico City using extracts from Atlas CDMX. The year identifies the destination in the game. Survey dates and model accuracy vary.
+
+- **Atlas CDMX** contributed 60 original landmark models, their placements and the prepared city layers. The landmark geometry retains the terms of the Atlas CDMX source project. We decoded the Meshopt models, transformed them to the island frame and repacked them with vertex colors. The game adds facade shading, simplified tree crowns, traffic, the flag and an aircraft.
+- **Fuente INEGI**. Elevations and building heights derived from the 1.5 m and 5 m elevation products. See [Términos de libre uso de la información del INEGI](https://www.inegi.org.mx/inegi/terminos.html). The authors selected, scaled and simplified this information for gameplay. INEGI does not endorse this adaptation.
+- **Gobierno de la Ciudad de México**. Cadastral information via [Datos Abiertos CDMX](https://datos.cdmx.gob.mx/) and Atlas CDMX.
+- **Overture Maps Foundation** and its contributors. Building footprints and supplementary heights via Atlas CDMX. See [Overture Maps attribution and licenses](https://docs.overturemaps.org/attribution/).
+- **© OpenStreetMap contributors**. Street, landscape and other map data via Atlas CDMX. [OpenStreetMap copyright and attribution](https://www.openstreetmap.org/copyright). OpenStreetMap data and ODbL-derived database layers remain available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+The conversion code in [scripts/modern.mjs](scripts/modern.mjs) documents the selection, projection, exclusions, triangulation, colors and packing. The urban fabric, landmark models and third-party data retain their source terms.

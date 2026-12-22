@@ -1,3 +1,4 @@
+import {metropolis} from '../rift/city.js'
 import './new-flight.js'
 import {compilerInterrupted,recoveryURL,portableURL} from './surface-launch.js'
 import './swoop.css'
@@ -21,7 +22,11 @@ import {raptor} from './raptor.js'
 import {flight,heights,clamp} from '../flight.js'
 import {photoMode} from '../photo.js'
 import {navigation} from '../navigation.js'
-import {director,launch} from '../tour.js'
+import {rifts,gates} from '../rift/space.js'
+import {soundscape} from '../rift/sound.js'
+import {showcase} from '../rift/tour.js'
+import {inFlight} from '../rift/hud.js'
+import '../rift/style.css'
 import {instruments} from './instruments.js'
 import {playback} from './replay.js'
 import {focusClock,frameDelta} from './focus.js'
@@ -115,6 +120,8 @@ async function boot(){
    }
  },130):null
  showProgress()
+ const modern=metropolis(gpu)
+ modern.catch(()=>{})
  const pack=await geometry(gpu,n=>{terrain=n;showProgress()},library=>{
    materials=textures(gpu,library,n=>{plates=n;showProgress()})
    materials.then(()=>{boot.atlases=performance.now()},()=>{})
@@ -127,6 +134,7 @@ async function boot(){
  boot.materials=performance.now()
  loading('Filling the canals',.69)
  const scene=instances(pack)
+ scene.modern=await modern
  const ground=heights()
  const city=buildIsland(scene,ground)
  const life=trade(scene,city,ground)
@@ -140,8 +148,16 @@ async function boot(){
  const {state}=pilot
  state.firstDive=true
  const {p}=state
- // This edition is silent, including launch, tour, replay and restarts.
- // The shared navigator also serves an older player with optional chimes.
+ const rift=rifts(state,scene.modern.roof,(x,z)=>Math.max(ground.at(x,z,true),pack.valley.height(x,z)))
+ const music=soundscape()
+ const overlay=inFlight(state,rift,scene.modern.heroes)
+ if(import.meta.env.DEV)document.querySelector('#byline a:last-child').href='./CREDITS.md'
+ const params=new URLSearchParams(location.search)
+ const before=p.clone()
+ let punch=0
+ const silent=()=>music.update(state,paused||photo||document.hidden||!flying)
+ window.addEventListener('pointerdown',music.unlock)
+ window.addEventListener('keydown',music.unlock)
  const pad=flightPad(),labels=padHints()
  const trials=routeGuide(state,labels)
  const nav=navigation(scene,pilot,null,city,{departures,restart,trials})
@@ -152,17 +168,21 @@ async function boot(){
  const view=await renderer(gpu,scene,maps,camera,eagle,city,loading)
  boot.renderer=performance.now()
  loading('Opening the sky',.96)
- const debug=window.game={life,leaves,gpu,scene,camera,city,eagle,pilot,p,view,ground,nav,info:gpu.info,ready:false}
+ const debug=window.game={rift,life,leaves,gpu,scene,camera,city,eagle,pilot,p,view,ground,nav,info:gpu.info,ready:false}
  const clock=focusClock()
  const look=glance(debug)
  function paint(dt,s=state,at=time,primary){
    scene.reset()
-   life.update(at,dt,camera,s,false,primary)
-   scene.damage(s,camera.position,dt)
-   flowers(s,camera)
-   player(eagle,s.replay?[]:scene.gates)
-   leaves.update(at,dt,s)
+   if(!s.modern){
+     life.update(at,dt,camera,s,false,primary)
+     scene.damage(s,camera.position,dt)
+     flowers(s,camera)
+   }
+   player(eagle,s.replay||s.modern?[]:scene.gates)
+   if(!s.modern)leaves.update(at,dt,s)
+   camera.fov+=punch
    view.render(at,dt,s)
+   camera.fov-=punch
  }
  const replay=playback(debug,paint,nav.toast,practise)
 const custom=sites.length
@@ -170,7 +190,8 @@ const coarse=matchMedia('(pointer:coarse)').matches
 const book=flightGuide(nav,city,coarse,labels)
 let waitingForLaunch=false,launchNotice=false
 let guide=null,inspecting=false
-let photo=false,last=0,time=0,counter=0,flying=false,paused=false,mode=0,scale=1
+let photo=false,last=0,time=0,counter=0,flying=false,paused=false,mode=0,scale=view.controls.quality
+$('quality').textContent='Graphics · '+['Balanced','High','Ultra'][scale]
 const keys=flightKeys()
 const handling=$('handling')
 const preference='eagle1519-flight'
@@ -222,7 +243,7 @@ const lens=photoMode(canvas,camera,eagle,state,()=>{
   paint(0)
 },active=>{
   clock.clear();look.release()
-  photo=active
+  photo=active;silent()
   clearControls()
   last=performance.now()
 })
@@ -252,6 +273,7 @@ function practise(site){
 // Repeating a line also repeats the traffic and crowd clock. A first
 // take-off keeps the boats moving smoothly from the opening view.
 function restart(origin,course,place,plunge){
+  rift.reset();punch=0;overlay.refresh()
   const site=course<0?sites[place]:null
   time=site?.at??3
   clock.restart(site?.pose?.focusRate);look.release()
@@ -292,22 +314,55 @@ function takeOver(keepPad=false){
   clearControls(keepPad)
 }
 function tour(){
-  if(guide){takeOver();return}
+  if(guide){takeOver();if(paused)pause(false);return}
   pause(false)
   begin()
   mode=0
   nav.free(0)
-  pilot.reset(...launch)
-  guide=director()
+  guide=showcase(state,camera,shift,scene.modern.roof)
+  waitingForLaunch=false
   document.body.classList.add('touring')
   $('tour').blur()
 }
 $('tour').onclick=tour
+function shift(id=-1){
+  if(paused||photo||replay.active)return
+  $('notice').classList.remove('show')
+  const y=p.y
+  rift.shift(id)
+  if(p.y!==y){
+    eagle.root.position.y+=p.y-y
+    camera.position.y+=p.y-y
+  }
+  view.resetHistory()
+  music.rift()
+  overlay.burst()
+  if(id>=0){
+    const [,,,,,past,present]=gates[id]
+    nav.toast(state.modern?past+' 1519 → '+present+' 2026':present+' 2026 → '+past+' 1519','Portal '+rift.found.size+'/6',3)
+  }
+}
+function jump(){
+  $('eraSwitch').blur()
+  if(!flying)begin()
+  waitingForLaunch=false
+  takeOver()
+  shift()
+}
+$('eraSwitch').onclick=jump
+$('previewEra').onclick=()=>{
+  if(flying)return
+  shift()
+  if(state.modern)pilot.reset(64,31,-65,Math.PI-.19,24)
+  else pilot.reset(...departures[0])
+}
+$('audio').onclick=()=>command('KeyU')
+
 function pause(open){
   if(open)replay.leave()
   clock.clear();look.release()
   clearControls()
-  paused=open
+  paused=open;silent()
   $('pauseScreen').hidden=!open
   if(open){
     $('guideHeader').append(handling)
@@ -367,6 +422,13 @@ function command(k,e){
     e?.preventDefault();pause(!paused);return
   }
   if(k==='KeyL'){full();return}
+  if(k==='KeyU'){
+    const mute=music.toggle()
+    $('audio').classList.toggle('off',mute)
+    $('audio').setAttribute('aria-pressed',String(!mute))
+    silent()
+    return
+  }
   if(k==='KeyM'){
     if(guide&&!paused)takeOver()
     selectFlight(!state.realistic,true)
@@ -387,7 +449,7 @@ function command(k,e){
   }
   if(k==='Windows'){$('windows').click();return}
   if(k==='KeyX'&&flying&&!guide){replay.toggle(time);return}
-  if(guide&&(steerKeys.includes(k)||k==='KeyR'||k==='KeyH'||k==='Enter'))takeOver(!e)
+  if(guide&&(steerKeys.includes(k)||k==='KeyR'||k==='Enter'))takeOver(!e)
   if(k==='KeyV'){lens.enter();return}
   if(k==='KeyH')$('hud').classList.toggle('hidden')
   if(k==='KeyR'&&!e?.repeat){nav.reset();begin()}
@@ -398,7 +460,7 @@ function command(k,e){
     mode=(mode+1)%3
     nav.toast(['Chase','Wide','Eagle view'][mode],'Camera',1.3)
   }
-  if(k==='KeyT'&&!e?.repeat){activate(()=>nav.setCourse(0))}
+  if(k==='KeyT'){jump();return}
   if(steerKeys.includes(k)||k==='Enter'){
     e?.preventDefault()
     if(!flying){begin();launchPress=k==='Space'}
@@ -445,9 +507,10 @@ canvas.oncontextmenu=e=>e.preventDefault()
 canvas.onpointerdown=e=>{
   if(paused||photo||pointer.active!==-1)return
   if(replay.active){replay.down(e);return}
+  if(e.button===2){jump();return}
   if(!flying)begin()
   if(guide)takeOver()
-  pointer.active=e.pointerId;pointer.orbit=e.button===2
+  pointer.active=e.pointerId;pointer.orbit=e.button===1
   pointer.ox=e.clientX;pointer.oy=e.clientY
   canvas.setPointerCapture(e.pointerId)
 }
@@ -548,24 +611,36 @@ function frame(now){
   if(waitingForLaunch&&(controls.steer||controls.vertical||controls.stoop||
       controls.plunge||controls.snatch||controls.tuck||controls.brake||controls.soar))waitingForLaunch=false
   const ready=manual&&(waitingForLaunch||waiting(trials.run,state,controls))
-  const dt=ready?0:manual?clock.step(wall,controls,state):clock.tick(wall,false)
+  const dilation=rift.tick(Math.max(0,delta*.001))
+  const dt=(ready?0:manual?clock.step(wall,controls,state):clock.tick(wall,false))*dilation
+  punch=state.pulse*12*Math.sin(Math.PI*(1-state.pulse))
   time+=dt
   if(intervals.length>=600)intervals.shift()
   intervals.push(delta)
-  if(guide&&!guide(state,controls)){
-    takeOver()
-    nav.toast('Free flight','Take the controls')
+  before.copy(p)
+  const directed=guide
+  if(directed){
+    const active=guide.frame(Math.min(.25,Math.max(0,delta*.001)))
+    pilot.show(dt,time)
+    guide.aim()
+    if(!active){takeOver();nav.toast('Vuelo libre','Lago de Texcoco')}
   }
   if(!flying){
     controls.look=.074*Math.sin(time*.26)+.022
     controls.tilt=.014*Math.sin(time*.49)
   }
-  if(!waitingForLaunch)pilot.update(dt,time,controls,flying&&!ready,mode)
+  if(!directed&&!waitingForLaunch)pilot.update(dt,time,controls,flying&&!ready,mode,rift)
+  if(manual&&!ready){
+    const id=rift.check(before)
+    if(id>=0)shift(id)
+  }
+  overlay.refresh()
+  silent()
   state.focusRate=clock.speed
   state.raceTime=state.elapsed+clock.delay
   const correction=Math.abs(controls.steer)>.14||controls.brake||controls.soar||controls.plunge||controls.vertical>.22
   const primary=look.apply(state,dt,manual&&!ready&&down('KeyB'),correction)
-  nav.update(time,flying&&!guide&&!waitingForLaunch)
+  nav.update(time,flying&&!guide&&!waitingForLaunch&&!state.modern)
   if(launchNotice){
     if(waitingForLaunch){
       const retry=labels.keys?'D-pad left to retry':coarse?'↻ to retry':'R to retry'
@@ -579,19 +654,23 @@ function frame(now){
   lock(state,manual&&!ready&&!look.mode,controls)
   look.restore()
   if(flying&&!guide)replay.capture(state,time)
-  debug.status={time,mode,flying,paused,photo,guide:!!guide,focus:clock.speed,glance:look.mode}
+  debug.status={tour:guide?.time,time,mode,flying,paused,photo,guide:!!guide,focus:clock.speed,glance:look.mode}
   if(++counter===2&&!debug.ready&&!errors.length){
     debug.ready=true
     boot.ready=performance.now()
     if(clockId)clearInterval(clockId)
     loading('Ready to fly',1)
     $('loading').style.opacity=0
+    if(params.get('hud')==='0')$('hud').classList.add('hidden')
+    if(params.get('guided')==='1')tour()
     setTimeout(()=>{if(!errors.length)$('loading')?.remove()},850)
   }
   debug.fps=debug.fps?debug.fps*.95+.05/Math.max(wall,.004):60
 }
 pilot.update(.016,0,controls,false,0)
-paint(0)
+// Submit both worlds before launch to populate driver caches.
+state.modern=true;paint(0)
+state.modern=false;view.resetHistory();paint(0)
 const bad=await device.popErrorScope()
 if(bad)throw Error(bad.message)
 await device.queue.onSubmittedWorkDone()

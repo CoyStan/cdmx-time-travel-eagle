@@ -1,29 +1,30 @@
-# CDMX Eagle
+# Tenochtitlan ⇄ CDMX · 1519 / 2026
 
-Fly over an imagined Tenochtitlan in 1519. Skim the main canal, thread the alleys and launch off a wall with your talons. Pull up above the temples to see the lake and the mountains beyond the city.
+Take flight as a Golden Eagle above the canals of Tenochtitlan. Press **T**, right-click the sky or select the year to travel 507 years in either direction. A flight through a gold ring also gives you a burst of speed. The upper left indicator points toward the nearest undiscovered ring. Arrows show which way to turn and whether to climb or descend.
 
-[**Play in your browser**](https://nim442.github.io/cdmx-eagle/) · [Design prompts](prompts/) · [120 fps film recipe](capture/) · [Art and historical references](art/REFERENCES.md) · [Credits](CREDITS.md)
+Choose **Vuelo guiado / Guided Rift Tour** for a 45-second trip from the canal to the Templo Mayor, Zócalo, Bellas Artes, Reforma and back to Lake Texcoco. Steer or press **G** to take control at any point. Add `?guided=1&hud=0` to the local URL for a clean capture. Press a key or click to unlock the synthesized soundscape. A fresh autoplay capture starts silently under Chrome's audio policy.
 
-[![An eagle flying low down the main canal in Tenochtitlan](docs/canal.jpg)](https://nim442.github.io/cdmx-eagle/)
+Use recent desktop Chrome with hardware acceleration and WebGPU. The native renderer loads roughly 303 MB of original art and flight data plus 12.80 MB for the new city. It submits both eras before opening the title screen. The default Balanced preset uses compact materials and a 610,000 pixel internal rendering budget. For the original full-resolution texture atlas and higher rendering budgets, launch with `?quality=high` or `?quality=ultra`. The graphics control in the flight guide can change the render budget during play.
 
-Use a recent desktop Chrome with hardware acceleration and WebGPU. The first visit downloads about 305 MB of city geometry, lighting and art. The opening screen shows download progress while the renderer prepares the first view. There is no audio.
-
-Macs use the compact material shader from the flight film. It keeps the city, controls and flight physics intact while reducing the load on the Metal shader compiler. If graphics startup fails, try [compatibility mode](https://nim442.github.io/cdmx-eagle/?materials=portable). The game can restart once after a graphics interruption. If that fails, use the retry button or expand **Technical details** to see the error.
+Based on [CDMX Eagle by nim442](https://github.com/nim442/cdmx-eagle). See [credits and source terms](CREDITS.md) and [art notes](art/REFERENCES.md).
 
 ## First flight
 
 Choose **Take flight**. Bank toward the open water with **A** and **D**. Hold **Shift** to skim, then pull back with **S** to clear the rooftops. Try catching a wall with **E** and jumping away with **Space**.
 
-### [Try Realistic flight](https://nim442.github.io/cdmx-eagle/?flight=realistic)
+### Realistic flight
 
 Select **Realistic** on the title screen or in the flight guide, or press **M** while flying. **Arcade** is the original handling and the default for new players. The game remembers your choice in this browser.
 
 For a glide like the film, skim the canal, release **Shift** and pull back with **S**. Let the eagle rise with its wings spread. As it spends speed on the climb the nose will dip, even if you keep pulling back. Tap **Space** for a single wingbeat or hold it to sustain the climb. Push forward with **W** to turn height back into speed. A gentler chase camera follows the bank and opens up over the rooftops.
 
-The film uses a scripted path. Here you fly the route yourself. Both modes share the city's wind, close-quarters assists and contact moves.
+Both modes use the same flight dynamics across the two eras. In 1519, try the original wall, boat and water moves. In 2026, an automatic pull-up keeps your wings clear of buildings.
 
 | Action | Keys |
 | --- | --- |
+| Change era | T, right-click, year button or fly through a ring |
+| Toggle sound | U |
+| Look around | Middle-drag |
 | Switch between Arcade and Realistic | M |
 | Bank left or right | A / D |
 | Climb or dive | S / W |
@@ -45,7 +46,15 @@ npm run dev
 
 Open the local address printed by Vite. For a production build and a local preview, run `npm run build` followed by `npm run preview`. The web build uses relative URLs so you can serve the contents of `dist/` under a subdirectory on any HTTPS host. Serve the binary packs as ordinary static files.
 
-Run `npm test` to check the game logic. Run `npm run live` for the self-contained HTML version. [Build notes](BUILD.md) include the reference checksum and a daylight option.
+Run `npm test` to check the game logic. The full suite needs a C++ compiler. Use `node --test test/rift.test.js` for the portal, city alignment, tour and collision tests alone.
+
+## Building the 2026 scene
+
+Both city files are checked in. To regenerate them, run `node scripts/modern.mjs /path/to/atlas-checkout` from the project root. The converter reads landmark models from `web/public/models`, tree placements from `web/public/data/v3/trees.bin`, and `raw/v3_buildings/detail.jsonl` and `raw/base.jsonl`. The converter writes only to `public/modern`.
+
+The Templo Mayor anchor maps to (0, -49) in the original horizontal plane. South increases X and west increases Z, with a 0.062 radian rotation to follow the canal. Distances and heights use 0.245 world units per metre. This aligns the central landmarks with the original artistic reconstruction. The shore and distant districts are approximate. The building selection favors larger footprints and tall structures around the flight corridor, with a northern extension to the Basílica.
+
+The pack holds quantized 12-byte vertices, indexed triangles and conservative roof boxes. Meshopt compression precedes gzip. WebGPU draws visible tiles and landmarks under a precomputed sun shadow map. The eagle, horizon, camera, depth buffer and post-processing are shared. An era change resets temporal history. The collision grid resolves any overlap before the first frame and eases the rest of the climb over a 0.6 second grace interval.
 
 ## Inside the game
 
