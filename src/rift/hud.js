@@ -25,10 +25,10 @@ export function inFlight(s,rift,heroes){
     write('eraName',s.modern?'2026 · Ciudad de México':'1519 · Tenochtitlan')
     write('discovered',rift.found.size+' / 6')
     const {x,z,y}=s.p
-    let near=Infinity,name=''
+    let near=88*88,name=''
     if(s.modern)for(const h of heroes){
-      const d=Math.hypot(x-h.x,z-h.z)
-      if(d<near&&d<88){near=d;name=h.name.split(/,| \(/)[0]}
+      const dx=x-h.x,dz=z-h.z,d=dx*dx+dz*dz
+      if(d<near){near=d;name=h.shortName}
     }
     else name=Math.hypot(x,z+49)<147?'Templo Mayor':Math.abs(x)<26&&z>80&&z<535?'Canal de Tlacopan':Math.hypot(x,z)>680?'Lago de Texcoco':''
     write('landmark',rift.lift?'↑  Corriente ascendente':name)

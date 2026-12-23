@@ -37,28 +37,36 @@ export async function captureCity(gpu,models,buffers,draw){
     draw(pass,clip)
     pass.end()
   }
-  async function bake(sunClip,sun,beam){
+  async function bake(sunClip,sun,beam,nextFrame,progress){
     const far=sunClip([-160,20,580],1820,4000,4096)
     const top=mat4.create()
     top[0]=1/1550;top[5]=0;top[9]=-1/1550;top[6]=-1/128;top[10]=0
     top[12]=170/1550;top[13]=610/1550;top[14]=1
     gpu.write(matrix,new Float32Array([...far,...top]))
-    const cmd=device.createCommandEncoder({label:'Precompute modern light'})
-    shadow(cmd,0,broad,far)
-    shadow(cmd,1,roof,top)
+    const encode=()=>device.createCommandEncoder({label:'Precompute modern light'})
+    async function submit(cmd){
+      device.queue.submit([cmd.finish()])
+      await device.queue.onSubmittedWorkDone()
+      await nextFrame()
+    }
+    for(const [slot,map,clip] of [[0,broad,far],[1,roof,top]]){
+      const cmd=encode()
+      shadow(cmd,slot,map,clip)
+      await submit(cmd)
+    }
     const z=depthView('Probe depth',size),temporary=[]
     const projection=mat4.perspectiveZO(mat4.create(),Math.PI/2,1,.15,740)
     // Cube coordinates use +X looking toward -Z on the right.
     projection[0]*=-1
     for(const [k,eye] of locations.entries())for(const [j,d] of faces.entries()){
-      const slice=k*6+j
+      const slice=k*6+j,cmd=encode()
       const view=mat4.lookAt(mat4.create(),eye,eye.map((v,i)=>v+d[i]),d[1]?[0,0,-d[1]]:[0,1,0])
       const clip=mat4.multiply(mat4.create(),projection,view)
       const data=buffer('Reflection view',new Float32Array([...clip,...sun,0,...eye,0,...beam,0]),GPUBufferUsage.UNIFORM)
       temporary.push(data)
       const pass=cmd.beginRenderPass({label:'District reflection',colorAttachments:[attachment(layer(sky,slice,0))],depthStencilAttachment:depthAttachment(z)})
       pass.setPipeline(cube);pass.setBindGroup(0,bind(cube,data))
-      draw(pass,null,eye,d)
+      draw(pass,clip,{x:eye[0],y:eye[1],z:eye[2]})
       pass.end()
       for(let l=1;l<levels;l++){
         const down=cmd.beginRenderPass({label:'Filtered reflection',colorAttachments:[attachment(layer(sky,slice,l))]})
@@ -66,8 +74,9 @@ export async function captureCity(gpu,models,buffers,draw){
         down.setBindGroup(0,group('Previous mip',mip.getBindGroupLayout(0),[null,null,layer(sky,slice,l-1),sampler]))
         down.draw(3);down.end()
       }
+      await submit(cmd)
+      progress(91+Math.floor(slice/2))
     }
-    device.queue.submit([cmd.finish()])
     z.destroy()
     for(const item of temporary)item.destroy()
   }

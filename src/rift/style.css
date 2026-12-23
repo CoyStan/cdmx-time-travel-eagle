@@ -60,3 +60,4 @@ body.touring #hud:not(.hidden) button{pointer-events:auto}
   .flying #portalCount{padding:6px 8px;gap:2px}
   .flying #notice{top:22%}
 }
+#cityProgress{position:fixed;top:16%;left:50%;transform:translateX(-50%);z-index:10;pointer-events:none;background:var(--ink);color:var(--gold);padding:7px 15px;border-radius:18px;white-space:nowrap;font:600 12px system-ui;font-variant-numeric:tabular-nums;letter-spacing:.06em}

@@ -9,7 +9,8 @@ import {climate} from './climate.js'
 import {bendHistory} from './boughs.js'
 import quillCode from './shaders/ruffle.wgsl?raw'
 import recoveryCode from './shaders/recovery.wgsl?raw'
-import {smooth} from './math.js'
+import {smooth,V3} from './math.js'
+import {portals,metropolis} from '../rift/city.js'
 import clothCode from './shaders/fabric.wgsl?raw'
 import buoyancy from './shaders/buoyancy.wgsl?raw'
 import {waterline} from './swell.js'
@@ -210,7 +211,10 @@ async function buildRenderer(gpu,sceneReady){
   const stack=solved?splitLight(gpu,frameSlots,globals,geometryLayout,solved,lakeLight):null
   info.materials=initial
   const serial=new URLSearchParams(query).has('graphicsRetry')
-  const compile=pipelineCompiler(device,info,undefined,serial?1:3)
+  // Overlap independent shader builds on desktop D3D12. Keep the
+  // existing conservative compiler limit and recovery path elsewhere.
+  const width=info.platform==='Windows'&&navigator.hardwareConcurrency>=8?4:3
+  const compile=pipelineCompiler(device,info,undefined,serial?1:width)
   const {rig,modules}=surfacePrograms(compact,clip,!!late,initial)
   const [world,solid,sky,water]=await Promise.all(modules.map(([name,source])=>shader(name,source)))
   prep.modules=performance.now()
@@ -269,7 +273,7 @@ async function buildRenderer(gpu,sceneReady){
   const mix={operation:'add',srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'}
   const hazeColour={color:mix,alpha:{operation:'add',srcFactor:'zero',dstFactor:'one'}}
   const hazeVector={color:mix,alpha:{operation:'max',srcFactor:'one',dstFactor:'one'}}
-  const [[earlyMain,earlyMirror,main,mirror,edgeLighting,lakeLighting,edgeMask,lakeMask,wideEye,wideMirror,...solvers],solidFlux,maskedFlux,earlyDepth,shadow,terrain,skybox,skyRef,waterPass,composite,air,fieldGI,resources,wind,environment,bounce,bedPass,waterGarden,schools,flotsam]=await Promise.all([
+  const [[earlyMain,earlyMirror,main,mirror,edgeLighting,lakeLighting,edgeMask,lakeMask,wideEye,wideMirror,...solvers],solidFlux,maskedFlux,earlyDepth,shadow,terrain,skybox,skyRef,waterPass,composite,air,fieldGI,resources,wind,environment,bounce,bedPass,waterGarden,schools,flotsam,portal,litter]=await Promise.all([
     surfaces,
     reflectedSun?pipeline('Diffuse reflectors',world,depthLayout,'sunlightVertex','sunSolid',fluxTargets,slope,attributes):null,
     reflectedSun?pipeline('Perforated reflectors',world,depthLayout,'sunlightVertex','sunCutout',fluxTargets,slope,attributes):null,
@@ -296,7 +300,15 @@ async function buildRenderer(gpu,sceneReady){
     pipeline('Submerged roots',water,lakeLayout,'macrophyte','stipule',[hdr,vectors],reversed),
     pipeline('Canal silversides',water,lakeLayout,'shoalVertex','silverScale',[hdr,vectors],reversed,shoalLayout),
     pipeline('Waterborne flecks',water,lakeLayout,'marineSnow','fleck',
-      [{...hdr,blend:hazeColour},{...vectors,blend:hazeVector}],{...reversed,depthWriteEnabled:false})
+      [{...hdr,blend:hazeColour},{...vectors,blend:hazeVector}],{...reversed,depthWriteEnabled:false}),
+    portals(gpu,globals),
+    // The mirror format is settled once the material compiler (including
+    // fallback) finishes. These pipelines need no island or texture data.
+    surfaces.then(()=>{
+      const mirror=(info.materials==='split'?stack:late)?.mirrorTargets
+      return driftingLeaves(gpu,water,waterFrame,lakeLayout,pipeline,[hdr,vectors],reversed,
+        pipelineLayout(waterFrame,geometryLayout,lakeLight),mirror)
+    })
   ])
   const {scene,maps,camera,eagle,city,loading}=await sceneReady
   const {radiance,lakeField,gravity,shore,surface,draws,grounding,streets}=resources
@@ -309,8 +321,6 @@ async function buildRenderer(gpu,sceneReady){
   const gradeMirror=split?solvers.slice(3):wideMirror
   if(split)info.lighting='split'
   const fish=silverFish(gpu,city)
-  const leafJob=driftingLeaves(gpu,water,waterFrame,lakeLayout,pipeline,[hdr,vectors],reversed,
-    pipelineLayout(waterFrame,geometryLayout,lakeLight),stages?mirrorTargets:null)
   const leaves=[]
   for(let j=0;j<12;j++)for(let k=0;k<7;k++){
     const n=j*16+k*2
@@ -319,8 +329,7 @@ async function buildRenderer(gpu,sceneReady){
   const ribbon=buffer('Tapering ribbons',new Uint16Array(leaves),GPUBufferUsage.INDEX)
   const primaryPeel=[edgeMask,edgeLighting],secondaryPeel=[lakeMask,lakeLighting]
   loading('Casting light and shadow',.93)
-  const [litter,pavement,contact]=await Promise.all([
-    leafJob,
+  const [pavement,contact]=await Promise.all([
     dust(gpu,draws.cast,scene.company,air),
     bladeContact(gpu,lakeField.water,draws.cast.bones,air,surface)
   ])
@@ -349,7 +358,7 @@ async function buildRenderer(gpu,sceneReady){
   const frame=new Float32Array(316)
   sunBank(frame,sun,'mexica')
   const sprayContact=cameraSpray(info)
-  const chambers=new Float32Array(chartFloats)
+  const chambers=new Float32Array(chartFloats),previousCharts=new Float32Array(chartFloats)
   const chartBuffer=buffer('Nearby buildings',chambers.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST)
   const sensor=info.display==='buffer'&&new URLSearchParams(location.search).get('sensor')==='linear'?{frame:new Float32Array(frame.length)}:null
   const rakingLight=sunClip([0,20,0],7340,9180,4096)
@@ -390,13 +399,13 @@ async function buildRenderer(gpu,sceneReady){
       gpu.write(uniform,frame)
       const coverage=frame[312]&&mask===EYE?0:mask===MIRROR&&eye.y<.24?0:controls.visibility===6&&eye.y<3.87?3:controls.visibility
       subset.classify(cmd,clip,eye,bias,cut,coverage,(pixels||frame[137])*controls.actors,controls.casters,controls.plume,controls.pose,
-        controls.receivers&&mask===NEAR&&(pixels===2560||skyCaster)?camera.matrix:null,skyCaster?.axis??sun)
+        controls.receivers&&mask===NEAR&&(pixels===2560||skyCaster)?camera.matrix:null,skyCaster?.axis??sun,mask===EYE&&!!frame[312])
     }
     // Only the binding and indirect commands are invariant. Instance IDs,
     // shape counts, joint palettes, cascades and the frame block all change
     // between executions, without re-recording hundreds of JS calls.
     const peel=mask===EYE?primaryPeel:secondaryPeel
-    let commands,sorted,grouped,strands,leaves
+    let commands,sorted,grouped,strands,leaves,shared
     const early=mask===EYE?earlyMain:mask===MIRROR?earlyMirror:relay?solidFlux:mask===NEAR?earlyDepth:null
     const colour=mask===EYE||mask===MIRROR
     const pipeline=mask===EYE?main:mask===MIRROR?mirror:mask===ROOFS?terrain:relay?maskedFlux:shadow
@@ -406,19 +415,20 @@ async function buildRenderer(gpu,sceneReady){
       if(colour)pass.setBindGroup(2,sunGroup)
       subset.draw(pass,solids,pipeline,divide,layer?peel:null,layer>1,modern)
     }
-    function bundleFor(solids,divide,layer=0){
+    function bundleFor(solids,divide,layer=0,modern=false){
       const colorFormats=(mask===EYE?opaqueTargets:mask===MIRROR?mirrorTargets:relay?fluxTargets:[]).map(t=>t.format)
       const bundle=device.createRenderBundleEncoder({label,colorFormats,depthStencilFormat:depthFormat})
-      issue(bundle,solids,divide,layer)
+      issue(bundle,solids,divide,layer,modern)
       return [bundle.finish({label})]
     }
     function record(){
       commands=bundleFor()
+      if(mask===EYE)shared=bundleFor(early,true,0,true)
       if(early){sorted=bundleFor(early);grouped=bundleFor(early,true)}
       if(colour&&early&&!late){strands=bundleFor(early,true,1);leaves=bundleFor(early,true,2)}
     }
     function draw(pass,modern=false){
-      if(modern)return issue(pass,early,true,0,true)
+      if(modern)return shared&&controls.bundles?pass.executeBundles(shared):issue(pass,early,true,0,true)
       const divide=controls.early>1
       const layer=divide&&early&&colour&&!late?(mask===EYE?controls.fibres:controls.reflectedFibres):0
       if(commands&&controls.bundles){
@@ -541,7 +551,14 @@ async function buildRenderer(gpu,sceneReady){
     fieldGI.release()
     info.lightBuild={batches,ms:performance.now()-start}
   }
-  await Promise.all([illuminate(),scene.modern?.setup(globals,shadows,shadowSampler,sunClip,sun,frame.slice(304,307))])
+  const beam=frame.slice(304,307)
+  await illuminate()
+  const ahead=new V3()
+  async function loadModern(progress){
+    const city=await metropolis(gpu,progress,{globals,shadows,sampler:shadowSampler,sunClip,sun,beam,module:portal.module})
+    scene.modern=city
+    return city
+  }
   const shadowCenter=vec3.create()
   function render(time,dt,state){
     const c=camera.position,p=state.p,modern=state.modern
@@ -579,16 +596,17 @@ async function buildRenderer(gpu,sceneReady){
     frame.set([controls.lamps,controls.embers,controls.inner,controls.showInner],212)
     frame.set([controls.templeGI,controls.marketGI,controls.wakes,controls.swirl],216)
     history++
-    mat4.multiply(mirrorVP,camera.matrix,reflection)
-    // Reflection rays travel outside the color camera, especially with
-    // the lens just over a ripple. Pad the frustum, including culling.
-    for(let k=0;k<16;k+=4){mirrorVP[k]/=1.207;mirrorVP[k+1]/=1.207}
+    if(!modern){
+      mat4.multiply(mirrorVP,camera.matrix,reflection)
+      // Pad the lake frustum for reflection rays outside the camera.
+      for(let k=0;k<16;k+=4){mirrorVP[k]/=1.207;mirrorVP[k+1]/=1.207}
+    }
     const moves=first||swapped||Math.hypot(c.x-center[0],c.z-center[2])>24||abs(c.y-center[1])>30
     if(moves){
       center[0]=c.x;center[1]=c.y;center[2]=c.z
       lights[1]=sunClip([c.x,Math.max(16,c.y*.19),c.z],modern?146:113,500,3072)
     }
-    const ahead=camera.getWorldDirection()
+    camera.getWorldDirection(ahead)
     const localMoves=first||swapped||Math.hypot(c.x-shadowCenter[0],c.y-shadowCenter[1],c.z-shadowCenter[2])>7
     if(modern&&localMoves){
       vec3.set(shadowCenter,c.x,c.y,c.z)
@@ -648,7 +666,12 @@ async function buildRenderer(gpu,sceneReady){
     frame.set([state.plunge||0,state.depth||0,state.wet||0,state.breach||0],284)
     if(history<=1)frame.copyWithin(288,284,288)
     writeCharts(chambers,c)
-    gpu.write(chartBuffer,chambers)
+    // A chart update only matters if the selected rooms or reach changed.
+    for(let i=0;i<chartFloats;i++)if(previousCharts[i]!==chambers[i]){
+      previousCharts.set(chambers)
+      gpu.write(chartBuffer,chambers)
+      break
+    }
     const carryHistory=history>1
     frame.set(first||!carryHistory?camera.matrix:previous,32)
     for(let i=0;i<lights.length;i++)frame.set(lights[i],48+i*16)
@@ -718,7 +741,7 @@ async function buildRenderer(gpu,sceneReady){
           depthStencilAttachment:{view:image.depth.createView(),depthLoadOp:'load',depthStoreOp:'store'}})
       }
     }
-    if(modern)scene.modern.draw(worldPass,eye.header,camera)
+    if(modern)scene.modern.draw(worldPass,eye.header,camera,focal)
     worldPass.end()
     if(!modern){
       if(controls.visibility>1&&c.y>=.24)wet.generate(cmd,eye.header)
@@ -765,7 +788,7 @@ async function buildRenderer(gpu,sceneReady){
         worldPass.setPipeline(flotsam);worldPass.draw(6,35*35*14)
       }
     }
-    scene.modern?.portals(worldPass,eye.header)
+    portal.draw(worldPass,eye.header)
     worldPass.setPipeline(skybox);worldPass.setBindGroup(0,eye.header);worldPass.draw(3)
     worldPass.end()
     if(!modern&&controls.grounding)grounding.draw(cmd,eye.header,image,timers,c)
@@ -784,7 +807,7 @@ async function buildRenderer(gpu,sceneReady){
     mat4.copy(previous,camera.matrix)
     first=false;info.frames=seq
   }
-  return {render,air,litter,sensor,quills:draws.quills,meter:composite.meter,actors:draws.cast.bones,fabric:draws.cast.cloth,agents:draws.cast.agents,solved:draws.cast.solved,fieldGI,lakeField,contact,gravity,resetHistory(){history=0},quality(n){controls.quality=n;resize()},controls,info,views:{eye,lakeEye,shadows,height,fine}}
+  return {render,loadModern,air,litter,sensor,quills:draws.quills,meter:composite.meter,actors:draws.cast.bones,fabric:draws.cast.cloth,agents:draws.cast.agents,solved:draws.cast.solved,fieldGI,lakeField,contact,gravity,resetHistory(){history=0},quality(n){controls.quality=n;resize()},controls,info,views:{eye,lakeEye,shadows,height,fine}}
 }
 
 function halton(index,base){

@@ -1,4 +1,4 @@
-import {metropolis} from '../rift/city.js'
+import {arrival} from '../rift/arrival.js'
 import './new-flight.js'
 import {compilerInterrupted,recoveryURL,portableURL} from './surface-launch.js'
 import './swoop.css'
@@ -120,8 +120,6 @@ async function boot(){
    }
  },130):null
  showProgress()
- const modern=metropolis(gpu)
- modern.catch(()=>{})
  const pack=await geometry(gpu,n=>{terrain=n;showProgress()},library=>{
    materials=textures(gpu,library,n=>{plates=n;showProgress()})
    materials.then(()=>{boot.atlases=performance.now()},()=>{})
@@ -134,7 +132,6 @@ async function boot(){
  boot.materials=performance.now()
  loading('Filling the canals',.69)
  const scene=instances(pack)
- scene.modern=await modern
  const ground=heights()
  const city=buildIsland(scene,ground)
  const life=trade(scene,city,ground)
@@ -148,9 +145,10 @@ async function boot(){
  const {state}=pilot
  state.firstDive=true
  const {p}=state
- const rift=rifts(state,scene.modern.roof,(x,z)=>Math.max(ground.at(x,z,true),pack.valley.height(x,z)))
+ const rift=rifts(state,(x,z)=>scene.modern.roof(x,z),(x,z)=>Math.max(ground.at(x,z,true),pack.valley.height(x,z)))
  const music=soundscape()
- const overlay=inFlight(state,rift,scene.modern.heroes)
+ const heroes=[]
+ const overlay=inFlight(state,rift,heroes)
  if(import.meta.env.DEV)document.querySelector('#byline a:last-child').href='./CREDITS.md'
  const params=new URLSearchParams(location.search)
  const before=p.clone()
@@ -169,6 +167,14 @@ async function boot(){
  boot.renderer=performance.now()
  loading('Opening the sky',.96)
  const debug=window.game={rift,life,leaves,gpu,scene,camera,city,eagle,pilot,p,view,ground,nav,info:gpu.info,ready:false}
+ const future=arrival(async progress=>{
+   const city=await view.loadModern(progress)
+   for(const h of city.heroes)heroes.push({x:h.x,z:h.z,shortName:h.name.split(/,| \(/)[0]})
+   boot.modern=performance.now()
+ },text=>{
+   $('cityProgress').textContent=text
+   $('cityProgress').hidden=!text
+ })
  const clock=focusClock()
  const look=glance(debug)
  function paint(dt,s=state,at=time,primary){
@@ -273,6 +279,7 @@ function practise(site){
 // Repeating a line also repeats the traffic and crowd clock. A first
 // take-off keeps the boats moving smoothly from the opening view.
 function restart(origin,course,place,plunge){
+  future.cancel()
   rift.reset();punch=0;overlay.refresh()
   const site=course<0?sites[place]:null
   time=site?.at??3
@@ -315,6 +322,7 @@ function takeOver(keepPad=false){
 }
 function tour(){
   if(guide){takeOver();if(paused)pause(false);return}
+  if(!future.ready)return future.request(tour)
   pause(false)
   begin()
   mode=0
@@ -327,6 +335,7 @@ function tour(){
 $('tour').onclick=tour
 function shift(id=-1){
   if(paused||photo||replay.active)return
+  if(!future.ready)return future.request(()=>shift(id))
   $('notice').classList.remove('show')
   const y=p.y
   rift.shift(id)
@@ -350,8 +359,9 @@ function jump(){
   shift()
 }
 $('eraSwitch').onclick=jump
-$('previewEra').onclick=()=>{
+$('previewEra').onclick=function preview(){
   if(flying)return
+  if(!future.ready)return future.request(preview)
   shift()
   if(state.modern)pilot.reset(64,31,-65,Math.PI-.19,24)
   else pilot.reset(...departures[0])
@@ -359,7 +369,7 @@ $('previewEra').onclick=()=>{
 $('audio').onclick=()=>command('KeyU')
 
 function pause(open){
-  if(open)replay.leave()
+  if(open){future.cancel();replay.leave()}
   clock.clear();look.release()
   clearControls()
   paused=open;silent()
@@ -662,21 +672,22 @@ function frame(now){
     loading('Ready to fly',1)
     $('loading').style.opacity=0
     if(params.get('hud')==='0')$('hud').classList.add('hidden')
+    future.start()
     if(params.get('guided')==='1')tour()
     setTimeout(()=>{if(!errors.length)$('loading')?.remove()},850)
   }
   debug.fps=debug.fps?debug.fps*.95+.05/Math.max(wall,.004):60
 }
 pilot.update(.016,0,controls,false,0)
-// Submit both worlds before launch to populate driver caches.
-state.modern=true;paint(0)
-state.modern=false;view.resetHistory();paint(0)
+// The first playable frame only depends on the starting era.
+paint(0)
 const bad=await device.popErrorScope()
 if(bad)throw Error(bad.message)
 await device.queue.onSubmittedWorkDone()
 if(gpu.info.display==='buffer'){
   if(clockId)clearInterval(clockId)
   debug.lab.halt()
+  await future.start()
   debug.ready=true
   $('loading').remove()
 }

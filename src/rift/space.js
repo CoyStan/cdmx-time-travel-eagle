@@ -7,7 +7,7 @@ import {integrate,attitude} from '../native/soaring.js'
 import {resetPlunge} from '../native/plunge.js'
 
 // Packed conservative extents, expanded for the two wrists and a bank.
-export function skyline(boxes){
+export function roofGrid(boxes){
   const cells=new Map(),cell=x=>Math.floor(x/12),key=(i,j)=>i+j*1024
   for(let k=0;k<boxes.length;k+=5){
     for(let x=cell(boxes[k]/10-1.4);x<=cell(boxes[k+2]/10+1.4);x++)
@@ -17,10 +17,28 @@ export function skyline(boxes){
         cells.get(id).push(k)
       }
   }
+  // Transfer a compact offset table instead of cloning thousands of
+  // arrays through the worker message queue.
+  let first=0,last=0,count=0
+  for(const [id,list] of cells){
+    first=Math.min(first,id);last=Math.max(last,id);count+=list.length
+  }
+  const offsets=new Uint32Array(last-first+2),items=new Uint32Array(count)
+  let at=0
+  for(let i=first;i<=last;i++){
+    const list=cells.get(i)
+    if(list){items.set(list,at);at+=list.length}
+    offsets[i-first+1]=at
+  }
+  return {first,offsets,items}
+}
+export function skyline(boxes,grid=roofGrid(boxes)){
+  const {first,offsets,items}=grid
   return (x,z)=>{
-    const list=cells.get(key(cell(x),cell(z)))
+    const id=Math.floor(x/12)+Math.floor(z/12)*1024-first
     let h=base
-    if(list)for(const k of list){
+    for(let i=offsets[id];i<offsets[id+1];i++){
+      const k=items[i]
       if(x*10>=boxes[k]-14&&x*10<=boxes[k+2]+14&&z*10>=boxes[k+1]-14&&z*10<=boxes[k+3]+14)
         h=Math.max(h,boxes[k+4]/128)
     }

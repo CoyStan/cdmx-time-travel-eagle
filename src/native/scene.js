@@ -1,4 +1,4 @@
-import {pages} from './visibility-pages.js'
+import {pages,sharedPages} from './visibility-pages.js'
 import {receiverHull,receiverLimit} from './receivers.js'
 import {combineDistrict} from './district-art.js'
 import {visibilityRanges} from './levels.js'
@@ -187,7 +187,9 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
   const palette=buffer('Skin matrices',birdBones*64*2,mem)
   const ranges=visibilityRanges(models),args=ranges.slots
   const grouped=pages(graphics.bounds,ranges.list,scene.permanent,added,models.map(m=>!!pack.stock?.[m.name]))
-  const levels=buffer('View dependent actor levels',grouped.data,GPUBufferUsage.STORAGE)
+  const common=models.map(m=>m.behavior===role.bird||pack.reliefNames.includes(m.name))
+  const future=sharedPages(grouped,graphics.bounds,common)
+  const levels=buffer('View dependent actor levels',future.data,GPUBufferUsage.STORAGE)
   if(ranges.count<count+added)throw Error('Invalid indirect capacity')
   const hulls=buffer('Rest boxes per joint',pack.poseBounds,GPUBufferUsage.STORAGE)
   const initial=buffer('Draw range template',args,GPUBufferUsage.COPY_SRC)
@@ -205,7 +207,13 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
     const data=new Float32Array(last+4)
     const fixed=(grouped.staticMask&mask)?grouped.lanes:0
     const head=scene.permanent
-    const pageInfo=()=>data.set([grouped.offset,fixed,head,grouped.count],last)
+    function pageInfo(modern=false){
+      const source=modern?future:grouped
+      data[last]=source.offset
+      data[last+1]=modern?future.lanes:fixed
+      data[last+2]=head
+      data[last+3]=source.count
+    }
     const hull=receiverHull(receiverReach,receiverGuard),extras=data.subarray(56)
     const planes=data.subarray(16,40)
     const config=buffer(label+' planes',data.byteLength,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST)
@@ -215,7 +223,7 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
     const raster=mask===EYE||mask===MIRROR?blockers.scope(label,config):null
     const subset=group(label+' instances',materials,[objects,ids,palette,company.bones,company.pivots,pack.dialogue,company.cloth.state,quills.shape])
     const bins=models.filter(m=>ranges.live.has(m.id)?(mask&(m.master?PLUME|LIVE:LIVE))!==0:m.capacity>0&&(m.reserve||m.passMask&mask)&&(mask!==PLUME||m.behavior===role.bird))
-    function classify(cmd,matrix,eye,bias=1,far=1e5,visibility=1,screen=0,casters=0,plume=0,pose=0,receiver=null,sun=null){
+    function classify(cmd,matrix,eye,bias=1,far=1e5,visibility=1,screen=0,casters=0,plume=0,pose=0,receiver=null,sun=null,modern=false){
       frustum(planes,matrix)
       data.set(matrix)
       const enabled=mask===NEAR?-casters:mask===MIRROR&&visibility>1?visibility:
@@ -224,7 +232,7 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
       data.set([eye.x,eye.y,eye.z,bias,mask,far,scene.total,+enabled,scale(0),scale(1),scale(2),screen*.5],40)
       data[52]=plume;data[53]=pose;data[55]=added
       data[54]=receiver?hull(extras,receiver,eye,sun):0
-      pageInfo()
+      pageInfo(modern)
       gpu.write(config,data)
       if(enabled===1||enabled>=4)raster(cmd)
       dispatch(cmd)
@@ -248,9 +256,9 @@ export async function indirect(gpu,scene,source,actors,depthCode,solids,water,cl
       cmd.copyBufferToBuffer(initial,0,draws,0,args.byteLength)
       const pass=cmd.beginComputePass({label:'Cull '+label})
       pass.setPipeline(compute);pass.setBindGroup(0,cull)
-      pass.dispatchWorkgroups(Math.max(1,Math.ceil((scene.total-head+fixed)/128)));pass.end()
+      pass.dispatchWorkgroups(Math.max(1,Math.ceil((scene.total-head+data[last+1])/128)));pass.end()
     }
-    const shared=bins.filter(m=>m.behavior===role.bird||pack.reliefNames.includes(m.name))
+    const shared=bins.filter(m=>common[m.id])
     function draw(pass,solid,cutout,divide=false,peel=null,full=false,modern=false){
       let current=-1
       function issue(model,id){

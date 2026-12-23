@@ -79,3 +79,29 @@ export function pages(bounds,list,permanent,added,stock=null){
   }
   return {data,staticMask,offset:list.length/8,count,lanes:n*pageSize}
 }
+
+// Preserve the original page bounds, IDs and order for the island. The
+// modern camera only needs pages containing relief or a shared bird mesh.
+// Copy whole pages so the existing compute shader can use either range.
+export function sharedPages(grouped,bounds,shared){
+  const {data,offset,count}=grouped
+  const stride=8+pageSize,selected=[]
+  let used=0
+  for(let i=0;i<count;i+=pageSize){
+    const page=offset*8+i/pageSize*stride,n=Math.min(pageSize,count-i)
+    for(let j=0;j<n;j++){
+      const id=data[page+8+j]
+      if(!shared[bounds[id*8+6]])continue
+      selected.push(page)
+      used+=n
+      break
+    }
+  }
+  const combined=new Uint32Array(data.length+selected.length*stride)
+  combined.set(data)
+  for(let i=0;i<selected.length;i++){
+    const start=selected[i]
+    combined.set(data.subarray(start,start+stride),data.length+i*stride)
+  }
+  return {data:combined,offset:data.length/8,count:used,lanes:selected.length*pageSize}
+}
