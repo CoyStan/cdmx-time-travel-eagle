@@ -24,7 +24,7 @@ fn vertex(p:vec3f,c:vec3f,k:i32,uv:vec2f)->V{
   return V(f.clip*vec4f(p,1.),p,c,k,uv,vec3f(0.),vec4f(0.,.8,0.,0.));
 }
 @vertex fn city(input:Packed)->V{
-  var v=vertex(modelPoint(input.q),painted(input),input.q.w,vec2f(0.));
+  var v=vertex(modelPoint(input.q),painted(input),select(input.q.w,input.q.w & 15,input.q.w>=0),vec2f(0.));
   if(input.q.w<0){
     let m=models[-input.q.w-1];
     v.normal=smoothNormal(input);
@@ -36,7 +36,7 @@ fn corner(i:u32)->vec2f{
   return array<vec2f,6>(vec2f(-1,-1),vec2f(1,-1),vec2f(1,1),vec2f(-1,-1),vec2f(1,1),vec2f(-1,1))[i%6u];
 }
 @vertex fn land(@builtin(vertex_index)i:u32)->V{
-  let a=corner(i)*4200.;
+  let a=corner(i)*8000.;
   return vertex(vec3f(a.x,1.,a.y),vec3f(.39,.34,.29),0,a);
 }
 @vertex fn gate(@builtin(vertex_index)i:u32,@builtin(instance_index)j:u32)->V{
@@ -137,6 +137,7 @@ fn openness(p:vec3f,n:vec3f,dist:f32)->f32{
     let d=array<vec2f,4>(vec2f(1,0),vec2f(-1,0),vec2f(0,1),vec2f(0,-1))[i%4];
     let ray=(d+normal*1.32)*radius;
     let q=(maps.top*vec4f(p.x+ray.x,p.y,p.z+ray.y,1.)).xyz;
+    if(any(abs(q.xy)>vec2f(1.))){continue;}
     let uv=vec2i(ndcToUv(q.xy)*vec2f(textureDimensions(roofs)));
     let h=(q.z-textureLoad(roofs,uv,0))*128.;
     sum+=smoothstep(.06*radius,1.4*radius,h);
@@ -206,12 +207,11 @@ fn hexJoint(st:vec2f,aa:f32)->f32{
   let bumps=vec3f(grain,tiny,noise(planar*8.71+38.)-.5);
   let stone=v.kind==0||hero||v.kind==1;
   let tower=style==2||style==6||style==7;
-  let soumaya=style==5&&panel==-1;
-  // The dome uses the same code as glazing on other monuments.
-  let copper=style==3&&panel==-1&&v.tint.r>1.45*v.tint.g;
-  let trim=panel==-7||panel==-6||copper;
-  let curtain=tower&&(panel>0||panel==-1||(panel==0&&v.tint.b>1.08*v.tint.r&&v.tint.g>.06));
-  let window=hero&&!soumaya&&!trim&&(curtain||panel==-1||panel>0);
+  let soumaya=style==5&&panel==2;
+  let copper=style==3&&panel==2&&v.tint.r>1.45*v.tint.g;
+  let trim=hero&&panel==2;
+  let window=hero&&panel==1;
+  let planting=hero&&v.tint.g>max(v.tint.r,v.tint.b)*1.18&&(panel==0||panel==4||panel==-2);
   var pigment=v.tint;
   var rough=v.material.y;
   var metal=v.material.x;
@@ -222,7 +222,7 @@ fn hexJoint(st:vec2f,aa:f32)->f32{
   if(stone){
     rough=clamp(.41*rough+.533,.48,.95);
     metal*=.12;
-    let porous=style==8||v.kind==1||panel==-3;
+    let porous=style==8||v.kind==1||panel==4;
     if(porous&&v.tint.r>v.tint.g*1.36){pigment*=vec3f(.87,.65,.58);}
     if(style==6&&panel==0){pigment*=vec3f(.86,.88,.93);}
     let tone=select(vec3f(1.025,.98,.94),vec3f(1.03,.90,.81),porous);
@@ -273,7 +273,7 @@ fn hexJoint(st:vec2f,aa:f32)->f32{
     n=unit(n+vec3f(.006,0.,-.005)*sin(uv.x*3.14)*detail);
   }
   if(trim||soumaya){
-    metal=select(.84,.972,soumaya||panel==-7);
+    metal=select(.84,.972,soumaya);
     rough=select(.293,.168,soumaya);
     bump=.027;
     if(soumaya){
@@ -282,12 +282,20 @@ fn hexJoint(st:vec2f,aa:f32)->f32{
       pigment=mix(pigment,vec3f(.79,.825,.861),.65)*(1.-.48*seam);
       rough+=.24*seam;
     }else if(style==4){
-      pigment=select(vec3f(.63,.297,.092),vec3f(1.,.63,.127),panel==-7);
+      pigment=select(vec3f(.63,.297,.092),vec3f(1.,.63,.127),v.tint.r>v.tint.b*1.6);
       rough=.204;
     }else if(style==3){
       pigment=mix(v.tint,vec3f(.95,.383,.076),select(.27,.4,copper));
       rough=.242;
     }
+  }
+  if(hero&&panel==3){
+    emission+=v.tint*vec3f(1.8,1.06,.63);
+    rough=.48;
+  }
+  if(planting){
+    rough=.91;metal=0.;bump=.23;
+    pigment*=.84+.35*grain;
   }
   if(v.kind==8){
     pigment=vec3f(.106,.111,.118)*(.84+.27*veins+.37*grain*detail+.61*tiny*fine);

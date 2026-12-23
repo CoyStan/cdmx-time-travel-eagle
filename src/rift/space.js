@@ -1,3 +1,4 @@
+// @ts-check
 import {resetInstinct} from '../native/instinct.js'
 import {resetWalls} from '../native/wall-flight.js'
 import {resetSlide} from '../native/slide.js'
@@ -27,6 +28,7 @@ export function skyline(boxes){
   }
 }
 
+/** @type {Array<[number,number,number,number,number,string,string]>} */
 export const gates=[
   [46.8,60,-93.2,11,1.36,'Templo Mayor','Zócalo y Catedral'],
   [6,22,204,9,0,'Canal de Tlacopan','Bellas Artes'],

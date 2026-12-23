@@ -8,7 +8,10 @@ struct Packed {
   @location(2) detail:vec2i
 }
 fn modelPoint(q:vec4i)->vec3f{
-  if(q.w>=0){return vec3f(q.xyz)*vec3f(.1,1./128.,.1);}
+  if(q.w>=0){
+    let step=select(.1,.2,q.w>=16);
+    return vec3f(q.xyz)*vec3f(step,1./128.,step);
+  }
   let m=models[-q.w-1];
   let local=m.lo.xyz+vec3f(q.xyz+32768)*m.span.xyz;
   let xz=vec2f(m.lo.w,m.span.w)+local.x*m.axes.xy+local.z*m.axes.zw;

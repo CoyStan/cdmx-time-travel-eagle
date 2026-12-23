@@ -1,5 +1,7 @@
+// @ts-check
 import {MeshoptDecoder} from 'meshoptimizer/decoder'
 import {data as asset,expand} from '../native/assets.js'
+import {unpackCity} from './pack.js'
 import {skyline,gates} from './space.js'
 import {base,scale} from './geo.js'
 import {captureCity} from './probes.js'
@@ -23,21 +25,20 @@ export async function metropolis(gpu){
     asset('modern/city.json'),expand('modern/city.bin.gz'),
     shader('Valle de México 2026',frame+geometry+source),MeshoptDecoder.ready
   ])
-  const {nv,ni,stride,bytes:[v,i],batches,heroes}=JSON.parse(new TextDecoder().decode(manifest))
-  if(stride!==16)throw Error('Update the modern city pack')
-  const data=new Uint8Array(mesh)
-  const vertices=new Uint8Array(nv*stride),indices=new Uint8Array(ni*4)
-  MeshoptDecoder.decodeVertexBuffer(vertices,nv,stride,data.subarray(0,v))
-  MeshoptDecoder.decodeIndexBuffer(indices,ni,4,data.subarray(v,v+i))
-  const roof=skyline(new Int16Array(data.slice(v+i).buffer))
-  const vb=buffer('Atlas geometry',vertices,GPUBufferUsage.VERTEX)
-  const ib=buffer('Atlas triangles',indices,GPUBufferUsage.INDEX)
+  const pack=JSON.parse(new TextDecoder().decode(manifest))
+  const {nv,ni,stride,batches,heroes}=pack
+  const mapped=(label,size,usage)=>device.createBuffer({label,size,usage,mappedAtCreation:true})
+  const vb=mapped('Atlas geometry',nv*stride,GPUBufferUsage.VERTEX)
+  const ib=mapped('Atlas triangles',ni*4,GPUBufferUsage.INDEX)
+  const boxes=unpackCity(MeshoptDecoder,pack,new Uint8Array(mesh),
+    new Uint8Array(vb.getMappedRange()),new Uint8Array(ib.getMappedRange()))
+  vb.unmap();ib.unmap()
+  const roof=skyline(boxes)
   const formats=[{arrayStride:stride,attributes:[{shaderLocation:0,offset:0,format:'sint16x4'},
     {shaderLocation:1,offset:8,format:'unorm8x4'},{shaderLocation:2,offset:12,format:'sint16x2'}]}]
   const models=buffer('Landmark transforms and PBR factors',new Float32Array(heroes.flatMap(h=>{
-    const m=h.material?.pbrMetallicRoughness
-    return [...h.lo,h.x,...h.extent.map(d=>d/65535),h.z,...h.axes,
-      m?.metallicFactor??0,m?.roughnessFactor??.72,scale,base,signature(h.id),0,0,0]
+    return h.pages.flatMap(([x,y,z,step,metal,rough])=>[
+      x,y,z,h.x,step,step,step,h.z,...h.axes,metal,rough,scale,base,signature(h.id),0,0,0])
   })),GPUBufferUsage.STORAGE)
   const rings=buffer('Time portals',new Float32Array(gates.flatMap(([x,y,z,r,a])=>[x,y,z,r,Math.cos(a),Math.sin(a),0,0])),GPUBufferUsage.UNIFORM)
   function meshPass(pass,light,eye,axis){

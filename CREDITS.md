@@ -25,7 +25,7 @@ The 1519 world, Golden Eagle, flight model, WebGPU engine and original interface
 
 The 2026 scene is an interpretation of Mexico City using extracts from Atlas CDMX. The year identifies the destination in the game. Survey dates and model accuracy vary.
 
-- **Atlas CDMX** contributed 60 original landmark models, their placements and the prepared city layers. The landmark geometry retains the terms of the Atlas CDMX source project. We decoded the Meshopt models, transformed them to the island frame and repacked them with vertex colors, normals, panel codes and available glTF materials. The game adds facade shading, simplified tree crowns, traffic, the flag and an aircraft.
+- **Atlas CDMX** contributed 303 Hero V2 landmark models, their placements and the prepared city layers. The landmark geometry retains the terms of the Atlas CDMX source project. We decoded the Meshopt models, transformed them to the island frame and repacked them with vertex colors, normals, panel codes and available glTF materials. The game adds facade shading, simplified tree crowns, traffic, the flag and an aircraft.
 - **Fuente INEGI**. Elevations and building heights derived from the 1.5 m and 5 m elevation products. See [Términos de libre uso de la información del INEGI](https://www.inegi.org.mx/inegi/terminos.html). The authors selected, scaled and simplified this information for gameplay. INEGI does not endorse this adaptation.
 - **Gobierno de la Ciudad de México**. Cadastral information via [Datos Abiertos CDMX](https://datos.cdmx.gob.mx/) and Atlas CDMX.
 - **Overture Maps Foundation** and its contributors. Building footprints and supplementary heights via Atlas CDMX. See [Overture Maps attribution and licenses](https://docs.overturemaps.org/attribution/).
